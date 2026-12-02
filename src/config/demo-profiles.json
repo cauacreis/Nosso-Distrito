@@ -1,0 +1,98 @@
+[
+  {
+    "name": "Mariana Costa",
+    "organization": "Cerrado.IA Labs",
+    "contact_info": "5562991000001",
+    "contact_type": "whatsapp",
+    "seeking_tags": ["Investimento / Capital", "Parceria privada / Clientes"],
+    "seeking_note": "Piloto com empresas locais e rodada pré-seed",
+    "offering_tags": ["Empreendedor / Projeto", "Dev / IA / Tecnologia"],
+    "offering_note": "Visão computacional e IA para mobilidade urbana",
+    "context": "Criamos sensores inteligentes e IA para fluxo urbano no Setor Leste Universitário. Buscamos clientes piloto e capital semente.",
+    "open_to_meetup": true
+  },
+  {
+    "name": "Rafael Mendonça",
+    "organization": "Goiás Ventures",
+    "contact_info": "5562991000002",
+    "contact_type": "whatsapp",
+    "seeking_tags": ["Projetos para investir", "Parceria institucional"],
+    "seeking_note": "Teses de IA aplicada, govtech e clima urbano",
+    "offering_tags": ["Investidor / Capital", "Mentor / Conselheiro"],
+    "offering_note": "Cheque anjo e preparação para captação",
+    "context": "Apoiamos fundadores no Centro-Oeste com capital inicial e acesso a mercado. Aberto para café rápido hoje no Hub Goiás.",
+    "open_to_meetup": true
+  },
+  {
+    "name": "Camila Rezende",
+    "organization": "Ecossistema GO.IA · SECTI",
+    "contact_info": "https://www.linkedin.com/in/camila-rezende-goia-demo",
+    "contact_type": "linkedin",
+    "seeking_tags": ["Parceria institucional", "Entrar em projeto"],
+    "seeking_note": "Soluções aplicáveis na Fase 1 do Distrito",
+    "offering_tags": ["Líder Institucional"],
+    "offering_note": "Fomento público, sandbox regulatório e articulação",
+    "context": "Conecto times do TerritórIA com editais de inovação, dados públicos e infraestrutura de teste no Setor Leste Universitário.",
+    "open_to_meetup": true
+  },
+  {
+    "name": "Lucas Almeida",
+    "organization": "UFG DeepTech Lab",
+    "contact_info": "5562991000004",
+    "contact_type": "whatsapp",
+    "seeking_tags": ["Entrar em projeto", "Sócio / Co-fundador"],
+    "seeking_note": "Startup em estágio inicial com problema real",
+    "offering_tags": ["Dev / IA / Tecnologia", "Pesquisador / Academia"],
+    "offering_note": "Engenharia de LLMs, agentes e visão computacional",
+    "context": "Pesquisador de IA na UFG buscando time com visão de negócio para construir produto escalável a partir do evento.",
+    "open_to_meetup": true
+  },
+  {
+    "name": "Beatriz Nogueira",
+    "organization": "Grupo Araguaia Logística",
+    "contact_info": "https://www.linkedin.com/in/beatriz-nogueira-araguaia-demo",
+    "contact_type": "linkedin",
+    "seeking_tags": ["Parceria privada / Clientes", "Projetos para investir"],
+    "seeking_note": "Provas de conceito remuneradas em automação",
+    "offering_tags": ["Líder Corporativo"],
+    "offering_note": "Demanda real de operação e validação em campo",
+    "context": "Procuramos startups de IA e dados para rodar piloto operacional em Goiânia ainda neste trimestre.",
+    "open_to_meetup": true
+  },
+  {
+    "name": "Henrique Tavares",
+    "organization": "Hub Goiás · Rede de Mentores",
+    "contact_info": "5562991000006",
+    "contact_type": "whatsapp",
+    "seeking_tags": ["Mentoria / Fomento", "Parceria institucional"],
+    "seeking_note": "Equipes em validação de modelo e pitch",
+    "offering_tags": ["Mentor / Conselheiro", "Líder Institucional"],
+    "offering_note": "Estratégia go-to-market e acesso ao ecossistema",
+    "context": "Mentoro fundadores em tração B2B, modelo de receita e conexão com os programas do Hub Goiás e Porto Digital.",
+    "open_to_meetup": true
+  },
+  {
+    "name": "Juliana Martins",
+    "organization": "BioCerrado Urban",
+    "contact_info": "5562991000007",
+    "contact_type": "whatsapp",
+    "seeking_tags": ["Sócio / Co-fundador", "Talento / Colaborador"],
+    "seeking_note": "Pessoa técnica em dados geoespaciais ou IA",
+    "offering_tags": ["Empreendedor / Projeto", "Talento / Especialista"],
+    "offering_note": "Urbanismo tático, resiliência climática e produto",
+    "context": "Desenvolvendo solução de conforto térmico e arborização inteligente para o Distrito GO.IA. Busco co-fundador técnico.",
+    "open_to_meetup": true
+  },
+  {
+    "name": "Thiago Queiroz",
+    "organization": "Cerrado Cloud & Dados",
+    "contact_info": "https://www.linkedin.com/in/thiago-queiroz-cloud-demo",
+    "contact_type": "linkedin",
+    "seeking_tags": ["Parceria privada / Clientes", "Entrar em projeto"],
+    "seeking_note": "Parceiros para MVPs rápidos em IA e cloud",
+    "offering_tags": ["Dev / IA / Tecnologia", "Talento / Especialista"],
+    "offering_note": "Arquitetura fullstack, APIs escaláveis e MLOps",
+    "context": "Especialista em engenharia de software e nuvem. Quero apoiar projetos do TerritórIA a colocar o produto no ar.",
+    "open_to_meetup": false
+  }
+]

@@ -1,0 +1,81 @@
+import { NextResponse, connection } from 'next/server';
+import { metric } from '@vercel/functions';
+import { getSupabaseAdmin } from '@/lib/supabase-admin';
+import { PUBLIC_USER_SELECT } from '@/lib/match-service';
+import { UUID_REGEX, validateProfilePayload } from '@/lib/validation';
+
+interface RouteContext {
+  params: Promise<{ id: string }>;
+}
+
+export async function GET(_request: Request, context: RouteContext) {
+  await connection();
+  const { id } = await context.params;
+  if (!UUID_REGEX.test(id)) {
+    return NextResponse.json({ error: 'Identificador inválido' }, { status: 400 });
+  }
+
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from('users')
+    .select(PUBLIC_USER_SELECT)
+    .eq('id', id)
+    .maybeSingle();
+
+  if (error) {
+    return NextResponse.json({ error: 'Erro ao consultar perfil' }, { status: 500 });
+  }
+
+  if (!data) {
+    return NextResponse.json({ error: 'Perfil não encontrado' }, { status: 404 });
+  }
+
+  return NextResponse.json(
+    { user: data },
+    { headers: { 'Cache-Control': 'no-store' } }
+  );
+}
+
+export async function PATCH(request: Request, context: RouteContext) {
+  const { id } = await context.params;
+  if (!UUID_REGEX.test(id)) {
+    return NextResponse.json({ error: 'Identificador inválido' }, { status: 400 });
+  }
+
+  try {
+    const body = await request.json();
+    const validated = validateProfilePayload(body);
+
+    if (!validated.ok) {
+      return NextResponse.json({ error: validated.error }, { status: 400 });
+    }
+
+    const supabase = getSupabaseAdmin();
+    const { data, error } = await supabase
+      .from('users')
+      .update({
+        ...validated.data,
+        cached_matches: null,
+        matches_updated_at: null,
+        matches_pool_count: 0,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', id)
+      .select(PUBLIC_USER_SELECT)
+      .maybeSingle();
+
+    if (error) {
+      metric('nosso_distrito.user_updated', 1, { outcome: 'error' });
+      return NextResponse.json({ error: 'Não foi possível atualizar seu perfil' }, { status: 500 });
+    }
+
+    if (!data) {
+      return NextResponse.json({ error: 'Perfil não encontrado' }, { status: 404 });
+    }
+
+    metric('nosso_distrito.user_updated', 1, { outcome: 'success' });
+    return NextResponse.json({ user: data });
+  } catch {
+    return NextResponse.json({ error: 'Dados inválidos para atualização' }, { status: 400 });
+  }
+}

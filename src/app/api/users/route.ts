@@ -1,0 +1,48 @@
+import { NextResponse } from 'next/server';
+import { metric } from '@vercel/functions';
+import { getSupabaseAdmin } from '@/lib/supabase-admin';
+import { PUBLIC_USER_SELECT } from '@/lib/match-service';
+import { validateProfilePayload } from '@/lib/validation';
+
+export async function POST(request: Request) {
+  const startedAt = performance.now();
+
+  try {
+    const body = await request.json();
+    const validated = validateProfilePayload(body);
+
+    if (!validated.ok) {
+      metric('nosso_distrito.user_registered', 1, { outcome: 'validation_error' });
+      return NextResponse.json({ error: validated.error }, { status: 400 });
+    }
+
+    const supabase = getSupabaseAdmin();
+    const { data, error } = await supabase
+      .from('users')
+      .insert({
+        ...validated.data,
+        is_demo: false,
+      })
+      .select(PUBLIC_USER_SELECT)
+      .single();
+
+    if (error || !data) {
+      metric('nosso_distrito.user_registered', 1, { outcome: 'error' });
+      return NextResponse.json(
+        { error: 'Não foi possível salvar seu cadastro. Tente novamente.' },
+        { status: 500 }
+      );
+    }
+
+    metric('nosso_distrito.user_registered', 1, { outcome: 'success' });
+    metric('nosso_distrito.user_register_duration_ms', Math.round(performance.now() - startedAt));
+
+    return NextResponse.json({ user: data }, { status: 201 });
+  } catch {
+    metric('nosso_distrito.user_registered', 1, { outcome: 'error' });
+    return NextResponse.json(
+      { error: 'Requisição inválida ao cadastrar participante.' },
+      { status: 400 }
+    );
+  }
+}
