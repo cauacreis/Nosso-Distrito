@@ -1,6 +1,7 @@
 import { metric } from '@vercel/functions';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
 import { generateEcosystemMatches } from '@/lib/ai-matcher';
+import { checkUserHasAccessPin } from '@/lib/user-access';
 import type {
   ConnectionSummary,
   DirectoryEntry,
@@ -220,10 +221,13 @@ export async function resolveMatchesForUser(
       .eq('id', userId);
   }
 
-  const { data: connRows } = await supabase
-    .from('connections')
-    .select('id, from_user_id, to_user_id, category, status, is_useful, feedback_comment, created_at, updated_at')
-    .eq('from_user_id', userId);
+  const [{ data: connRows }, hasAccessPin] = await Promise.all([
+    supabase
+      .from('connections')
+      .select('id, from_user_id, to_user_id, category, status, is_useful, feedback_comment, created_at, updated_at')
+      .eq('from_user_id', userId),
+    checkUserHasAccessPin(supabase, userId),
+  ]);
 
   const connByTarget = new Map<string, ConnectionSummary>(
     ((connRows ?? []) as ConnectionSummary[]).map((c) => [c.to_user_id, c])
@@ -264,6 +268,7 @@ export async function resolveMatchesForUser(
     cacheHit,
     data: {
       currentUser: stripCacheFields(userRow),
+      hasAccessPin,
       matches: {
         direct_matches: enrichBucket(matchResult.direct_matches),
         facilitators: enrichBucket(matchResult.facilitators),

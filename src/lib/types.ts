@@ -84,6 +84,7 @@ export interface DirectoryEntry {
 
 export interface EnrichedMatchResponse {
   currentUser: UserProfile;
+  hasAccessPin: boolean;
   matches: {
     direct_matches: EnrichedMatchItem[];
     facilitators: EnrichedMatchItem[];

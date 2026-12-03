@@ -4,6 +4,11 @@ import { getSupabaseAdmin } from '@/lib/supabase-admin';
 import { invalidateRealUsersMatchCache, PUBLIC_USER_SELECT } from '@/lib/match-service';
 import { checkRateLimit, rateLimitExceededResponse } from '@/lib/rate-limit';
 import { parseJsonBodyWithLimit, verifySameOrigin } from '@/lib/request-security';
+import {
+  checkUserHasAccessPin,
+  extractOptionalAccessPin,
+  isMissingMigrationError,
+} from '@/lib/user-access';
 import { clearUserSession, verifyUserSession } from '@/lib/user-session';
 import { UUID_REGEX, validateProfilePayload } from '@/lib/validation';
 
@@ -57,8 +62,10 @@ export async function GET(request: Request, context: RouteContext) {
       return NextResponse.json({ error: 'Perfil não encontrado' }, { status: 404 });
     }
 
+    const hasAccessPin = await checkUserHasAccessPin(supabase, id);
+
     return NextResponse.json(
-      { user: data },
+      { user: data, hasAccessPin },
       { headers: { 'Cache-Control': 'no-store' } }
     );
   } catch {
@@ -113,19 +120,38 @@ export async function PATCH(request: Request, context: RouteContext) {
       return NextResponse.json({ error: validated.error }, { status: 400 });
     }
 
+    const pinResult = extractOptionalAccessPin(body);
+    if (!pinResult.ok) {
+      return NextResponse.json({ error: pinResult.error }, { status: 400 });
+    }
+
     const supabase = getSupabaseAdmin();
-    const { data, error } = await supabase
+    const baseUpdate = {
+      ...validated.data,
+      cached_matches: null,
+      matches_updated_at: null,
+      matches_pool_count: 0,
+      updated_at: new Date().toISOString(),
+    };
+
+    let { data, error } = await supabase
       .from('users')
       .update({
-        ...validated.data,
-        cached_matches: null,
-        matches_updated_at: null,
-        matches_pool_count: 0,
-        updated_at: new Date().toISOString(),
+        ...baseUpdate,
+        ...(pinResult.pinHash ? { access_pin_hash: pinResult.pinHash } : {}),
       })
       .eq('id', id)
       .select(PUBLIC_USER_SELECT)
       .maybeSingle();
+
+    if (error && pinResult.pinHash && isMissingMigrationError(error)) {
+      ({ data, error } = await supabase
+        .from('users')
+        .update(baseUpdate)
+        .eq('id', id)
+        .select(PUBLIC_USER_SELECT)
+        .maybeSingle());
+    }
 
     if (error) {
       metric('nosso_distrito.user_updated', 1, { outcome: 'error' });
@@ -136,8 +162,9 @@ export async function PATCH(request: Request, context: RouteContext) {
       return NextResponse.json({ error: 'Perfil não encontrado' }, { status: 404 });
     }
 
+    const hasAccessPin = await checkUserHasAccessPin(supabase, id);
     metric('nosso_distrito.user_updated', 1, { outcome: 'success' });
-    return NextResponse.json({ user: data });
+    return NextResponse.json({ user: data, hasAccessPin });
   } catch {
     metric('nosso_distrito.user_updated', 1, { outcome: 'error' });
     return NextResponse.json({ error: 'Não foi possível atualizar seu perfil' }, { status: 500 });

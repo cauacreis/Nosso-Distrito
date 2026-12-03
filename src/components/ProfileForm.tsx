@@ -8,6 +8,7 @@ import {
   ArrowRight,
   Check,
   Coffee,
+  KeyRound,
   MessageCircle,
   Plus,
   RotateCcw,
@@ -25,6 +26,7 @@ interface FieldErrors {
   contact_info?: string;
   seeking?: string;
   offering?: string;
+  access_pin?: string;
   context?: string;
 }
 
@@ -35,6 +37,7 @@ const WIZARD_STEPS = [
   { id: 'meetup', shortLabel: 'Café', field: null },
   { id: 'seeking', shortLabel: 'Busca', field: 'seeking' as const },
   { id: 'offering', shortLabel: 'Oferece', field: 'offering' as const },
+  { id: 'pin', shortLabel: 'PIN', field: 'access_pin' as const },
   { id: 'context', shortLabel: 'Contexto', field: 'context' as const },
 ] as const;
 
@@ -59,6 +62,8 @@ export function ProfileForm() {
   const [seekingNote, setSeekingNote] = useState('');
   const [offeringTags, setOfferingTags] = useState<string[]>([]);
   const [offeringNote, setOfferingNote] = useState('');
+  const [accessPin, setAccessPin] = useState('');
+  const [hasExistingPin, setHasExistingPin] = useState(false);
   const [context, setContext] = useState('');
 
   const [touched, setTouched] = useState<Record<string, boolean>>({});
@@ -72,6 +77,7 @@ export function ProfileForm() {
   const nameRef = useRef<HTMLInputElement>(null);
   const orgRef = useRef<HTMLInputElement>(null);
   const contactRef = useRef<HTMLInputElement>(null);
+  const pinRef = useRef<HTMLInputElement>(null);
   const contextRef = useRef<HTMLTextAreaElement>(null);
   const navTimerRef = useRef<number | null>(null);
   const submittedRef = useRef(false);
@@ -108,7 +114,7 @@ export function ProfileForm() {
           return;
         }
 
-        const payload = (await res.json()) as { user: UserProfile };
+        const payload = (await res.json()) as { user: UserProfile; hasAccessPin?: boolean };
         if (!isEditMode) {
           router.replace('/matches');
           return;
@@ -125,6 +131,7 @@ export function ProfileForm() {
           setSeekingNote(u.seeking_note || '');
           setOfferingTags(u.offering_tags || []);
           setOfferingNote(u.offering_note || '');
+          setHasExistingPin(Boolean(payload.hasAccessPin));
           setContext(u.context || '');
           setMaxVisitedStep(TOTAL_STEPS - 1);
           setCheckingSession(false);
@@ -146,7 +153,8 @@ export function ProfileForm() {
       if (currentStep === 0) nameRef.current?.focus();
       else if (currentStep === 1) orgRef.current?.focus();
       else if (currentStep === 2) contactRef.current?.focus();
-      else if (currentStep === 6) contextRef.current?.focus();
+      else if (currentStep === 6) pinRef.current?.focus();
+      else if (currentStep === 7) contextRef.current?.focus();
     }, 60);
     return () => window.clearTimeout(timer);
   }, [checkingSession, currentStep]);
@@ -174,6 +182,7 @@ export function ProfileForm() {
       seekingNote: string;
       offeringTags: string[];
       offeringNote: string;
+      accessPin: string;
       context: string;
     }>
   ): string | undefined {
@@ -183,6 +192,7 @@ export function ProfileForm() {
     const valSeekingNote = (override?.seekingNote ?? seekingNote).trim();
     const valOfferingTags = override?.offeringTags ?? offeringTags;
     const valOfferingNote = (override?.offeringNote ?? offeringNote).trim();
+    const valAccessPin = (override?.accessPin ?? accessPin).trim();
     const valContext = (override?.context ?? context).trim();
 
     switch (field) {
@@ -211,6 +221,11 @@ export function ProfileForm() {
       case 'offering':
         if (valOfferingTags.length === 0 && !valOfferingNote) {
           return 'Escolha ao menos um papel ou descreva o que oferece';
+        }
+        return undefined;
+      case 'access_pin':
+        if (valAccessPin.length > 0 && valAccessPin.length < 4) {
+          return 'O PIN precisa ter pelo menos 4 caracteres (ou deixe em branco para pular)';
         }
         return undefined;
       case 'context':
@@ -268,6 +283,8 @@ export function ProfileForm() {
     setSeekingNote('');
     setOfferingTags([]);
     setOfferingNote('');
+    setAccessPin('');
+    setHasExistingPin(false);
     setContext('');
     setFieldErrors({});
     setTouched({});
@@ -330,6 +347,7 @@ export function ProfileForm() {
       contact_info: validateField('contact_info'),
       seeking: validateField('seeking'),
       offering: validateField('offering'),
+      access_pin: validateField('access_pin'),
       context: validateField('context'),
     };
 
@@ -338,6 +356,7 @@ export function ProfileForm() {
       contact_info: true,
       seeking: true,
       offering: true,
+      access_pin: true,
       context: true,
     });
     setFieldErrors(nextErrors);
@@ -356,6 +375,10 @@ export function ProfileForm() {
     }
     if (nextErrors.offering) {
       goToStep(5);
+      return;
+    }
+    if (nextErrors.access_pin) {
+      goToStep(6);
       return;
     }
     if (nextErrors.context) {
@@ -384,6 +407,7 @@ export function ProfileForm() {
             seeking_note: seekingNote.trim(),
             offering_tags: offeringTags,
             offering_note: offeringNote.trim(),
+            ...(accessPin.trim() ? { access_pin: accessPin.trim() } : {}),
             context: context.trim(),
             open_to_meetup: openToMeetup,
           }),
@@ -460,7 +484,15 @@ export function ProfileForm() {
               <RotateCcw className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
               <span>Novo cadastro</span>
             </button>
-          ) : null
+          ) : (
+            <Link
+              href="/entrar"
+              className="btn-interactive inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[rgba(31,27,22,0.14)] bg-[#fdfbf7] px-3 text-sm font-medium text-[#1f1b16] hover:border-[rgba(31,27,22,0.3)]"
+            >
+              <KeyRound className="h-4 w-4 text-[#0f6b4b]" strokeWidth={1.5} aria-hidden="true" />
+              <span>Já tenho cadastro</span>
+            </Link>
+          )
         }
       />
 
@@ -572,6 +604,15 @@ export function ProfileForm() {
                       </p>
                     ) : null}
                   </div>
+
+                  {!editingUserId ? (
+                    <p className="pt-1 text-xs text-[#5e554a]">
+                      Já criou seu perfil em outro aparelho?{' '}
+                      <Link href="/entrar" className="font-medium text-[#0f6b4b] underline">
+                        Entrar no meu perfil
+                      </Link>
+                    </p>
+                  ) : null}
                 </div>
               ) : null}
 
@@ -922,11 +963,75 @@ export function ProfileForm() {
                 </fieldset>
               ) : null}
 
-              {/* Step 6: Context + Live Card Preview */}
+              {/* Step 6: Optional Access PIN for multi-device login */}
               {currentStep === 6 ? (
                 <div className="space-y-4">
                   <div>
-                    <p className="font-mono text-xs text-[#0f6b4b]">07 · Último passo</p>
+                    <p className="font-mono text-xs text-[#0f6b4b]">
+                      07 · Opcional · Outro aparelho
+                    </p>
+                    <h1 className="mt-1.5 text-2xl font-medium leading-[1.2] tracking-[-0.02em] text-[#1f1b16]">
+                      Quer criar um PIN para entrar em outro aparelho?
+                    </h1>
+                    <p id="nd-pin-hint" className="mt-1.5 text-sm leading-relaxed text-[#5e554a]">
+                      Esse PIN serve para você <strong>conseguir entrar no seu perfil em outro aparelho</strong>{' '}
+                      depois (junto com seu WhatsApp ou LinkedIn). Se preferir, pode pular.
+                    </p>
+                  </div>
+
+                  <div>
+                    <label htmlFor="nd-access-pin" className="sr-only">
+                      PIN pessoal para acessar em outro aparelho
+                    </label>
+                    <input
+                      ref={pinRef}
+                      id="nd-access-pin"
+                      name="access_pin"
+                      type="password"
+                      autoComplete="new-password"
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      enterKeyHint="next"
+                      maxLength={32}
+                      value={accessPin}
+                      onKeyDown={handleStepInputKeyDown}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setAccessPin(val);
+                        if (touched.access_pin || fieldErrors.access_pin) {
+                          setFieldErrors((prev) => ({
+                            ...prev,
+                            access_pin: validateField('access_pin', { accessPin: val }),
+                          }));
+                        }
+                      }}
+                      aria-invalid={Boolean(fieldErrors.access_pin)}
+                      data-field-invalid={fieldErrors.access_pin ? 'true' : undefined}
+                      aria-describedby={
+                        fieldErrors.access_pin ? 'nd-pin-hint nd-pin-error' : 'nd-pin-hint'
+                      }
+                      placeholder={
+                        hasExistingPin
+                          ? 'PIN já ativo (digite só se quiser alterar)'
+                          : 'Ex: 4829 ou hub26 (mínimo 4 caracteres)'
+                      }
+                      className="field-input"
+                    />
+                    {fieldErrors.access_pin ? (
+                      <p id="nd-pin-error" className="mt-2 text-xs font-medium text-[#c81e1e]">
+                        {fieldErrors.access_pin}
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
+
+              {/* Step 7: Context + Live Card Preview */}
+              {currentStep === 7 ? (
+                <div className="space-y-4">
+                  <div>
+                    <p className="font-mono text-xs text-[#0f6b4b]">08 · Último passo</p>
                     <div className="mt-1.5 flex items-baseline justify-between gap-2">
                       <h1 className="text-2xl font-medium leading-[1.2] tracking-[-0.02em] text-[#1f1b16]">
                         Conte em duas linhas sobre seu projeto ou objetivo
@@ -1060,7 +1165,10 @@ export function ProfileForm() {
                   className="btn-interactive flex min-h-[52px] flex-1 items-center justify-center gap-2 rounded-xl bg-[#0f6b4b] px-6 py-3.5 text-base font-medium text-white hover:bg-[#0c573d]"
                 >
                   <span>
-                    {currentStep === 1 && !organization.trim() ? 'Pular' : 'Continuar'}
+                    {(currentStep === 1 && !organization.trim()) ||
+                    (currentStep === 6 && !accessPin.trim())
+                      ? 'Pular'
+                      : 'Continuar'}
                   </span>
                   <ArrowRight className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                 </button>
