@@ -133,16 +133,21 @@ Definido em `supabase/migrations/20261202180000_init_nosso_distrito.sql`:
 
 ---
 
-## 10. Resultado de Lint / Build / Audit e Testes Locais
+## 10. Resultado de Lint / Build / Audit e Testes Locais (Fase 2)
 
 * **Ambiente instalado**: Node.js `v22.23.5` e npm `10.9.9` (`npm ci` instalou 450 pacotes; 451 pacotes auditados).
 * **`npm run lint` (`eslint`)**: **Passou** (0 erros, 0 warnings).
 * **`tsc --noEmit`**: **Passou** (0 erros de tipagem).
-* **`npm run build` (`next build` 16.5.0 / Turbopack com `turbopackPluginRuntimeStrategy: "workerThreads"`)**: **Passou** (compilação em 6,0s, checagem TypeScript em 12,5s, 13 páginas estáticas geradas + 7 rotas dinâmicas `/api/*`).
+* **`npm run build` (`next build` 16.5.0 / Turbopack com `turbopackPluginRuntimeStrategy: "workerThreads"`)**: **Passou** (compilação em 469ms, checagem TypeScript em 2,5s, 13 páginas estáticas geradas + 7 rotas dinâmicas `/api/*`).
 * **`npm audit`**: **0 vulnerabilidades encontradas** (`found 0 vulnerabilities` em 451 pacotes).
+* **Varredura estática e correções da Fase 2**:
+  * Zero ocorrências de `: any`, zero `console.log` com PII/segredos, zero imports ou rotas mortas em `src/`.
+  * Coerência validada entre `supabase/migrations/20261202180000_init_nosso_distrito.sql` e todas as queries em `src/` (`users` e `connections`).
+  * Corrigido tratamento de erro 400 vs 500 e `try/catch` em `/api/users`, `/api/users/[id]`, `/api/connections` (tratando FK `23503` como `404`), `/api/match`, `/api/metrics` e `/api/admin/demo-cleanup`, além de `.trim()` em `src/lib/supabase-admin.ts`.
 * **Validação dinâmica local (`next start` em `127.0.0.1:3099`, `NODE_ENV=production`)**:
-  * `GET /` → `200` com todos os headers de segurança (`Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, `Strict-Transport-Security`).
+  * `GET /`, `GET /qr` e `GET /admin-metricas` → `200` com `Content-Security-Policy` e todos os headers de segurança (`X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, `Strict-Transport-Security`). *(Observação: inspeção de console ao vivo no Chrome DevTools não pôde rodar pois o servidor MCP `chrome_devtools` não estava conectado nesta sessão.)*
+  * **Teste `ADMIN_PIN` ausente (falha fechada)**: `POST /api/admin/login` com `{"pin":"2026"}` e `{"pin":""}` → `401`; `GET /api/metrics` sem cookie → `401`.
   * `GET /api/users/[id]`, `PATCH /api/users/[id]`, `GET /api/match` e `POST /api/connections` sem cookie de sessão → `403`.
-  * `POST /api/admin/login` com `{"pin":"2026"}` → `401`; com UTF-8 multi-byte `{"pin":"áéíóú"}` → `401`; com PIN válido → `200` + cookie `nd_admin_session` (`HttpOnly`, `SameSite=lax`, `Secure`); na 6ª tentativa do mesmo IP → `429`.
+  * `POST /api/match` e `POST /api/users` com JSON malformado `{` → `400` (consistente, sem `500`).
+  * `POST /api/admin/login` com PIN válido → `200` + cookie `nd_admin_session` (`HttpOnly`, `SameSite=lax`, `Secure`); após exceder limite → `429`.
   * `POST /api/users` com `http://linkedin.com/in/teste` e `https://evil.com` → `400`.
-* **Pendência única antes do `git push origin main`**: configurar `USER_SESSION_SECRET` e `ADMIN_PIN` nas variáveis de ambiente da Vercel na conta que detém acesso ao projeto.
