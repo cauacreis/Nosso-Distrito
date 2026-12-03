@@ -60,8 +60,42 @@ export function AdminMetricsView() {
   }, []);
 
   useEffect(() => {
-    void fetchMetrics();
-  }, [fetchMetrics]);
+    let cancelled = false;
+
+    async function boot() {
+      try {
+        const res = await fetch('/api/metrics', {
+          cache: 'no-store',
+        });
+
+        if (cancelled) return;
+
+        if (res.status === 401) {
+          setAuthenticated(false);
+          setMetrics(null);
+          return;
+        }
+
+        if (!res.ok) {
+          throw new Error('Não foi possível carregar os indicadores');
+        }
+
+        const payload = (await res.json()) as AdminMetricsPayload;
+        if (cancelled) return;
+        setAuthenticated(true);
+        setMetrics(payload);
+      } catch (err) {
+        if (!cancelled) {
+          setAuthError(err instanceof Error ? err.message : 'Erro ao buscar métricas');
+        }
+      }
+    }
+
+    void boot();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (!authenticated || !autoRefresh) return;
