@@ -16,6 +16,9 @@ export const PUBLIC_USER_SELECT =
 
 const CACHE_TTL_MS = 15 * 60 * 1000;
 const FORCE_COOLDOWN_MS = 8 * 1000;
+const MIN_POOL_RECOMPUTE_INTERVAL_MS = 3 * 60 * 1000;
+const MAX_POOL_FETCH = 400;
+const MAX_LLM_CANDIDATES = 60;
 
 interface UserRowWithCache extends UserProfile {
   cached_matches: MatchResult | null;
@@ -59,6 +62,29 @@ function stripCacheFields(row: UserRowWithCache): UserProfile {
   };
 }
 
+function selectCandidatesForAi(currentUser: UserProfile, pool: UserProfile[]): UserProfile[] {
+  if (pool.length <= MAX_LLM_CANDIDATES) {
+    return pool;
+  }
+
+  const seekingSet = new Set(currentUser.seeking_tags);
+  const offeringSet = new Set(currentUser.offering_tags);
+
+  const scored = pool.map((candidate) => {
+    let score = candidate.open_to_meetup ? 1 : 0;
+    for (const tag of candidate.offering_tags) {
+      if (seekingSet.has(tag)) score += 3;
+    }
+    for (const tag of candidate.seeking_tags) {
+      if (offeringSet.has(tag)) score += 2;
+    }
+    return { candidate, score };
+  });
+
+  scored.sort((a, b) => b.score - a.score);
+  return scored.slice(0, MAX_LLM_CANDIDATES).map((entry) => entry.candidate);
+}
+
 function isCacheUsable(cached: MatchResult | null, poolIds: Set<string>): cached is MatchResult {
   if (!cached || typeof cached !== 'object') return false;
   const buckets = [cached.direct_matches, cached.facilitators, cached.synergies];
@@ -95,13 +121,19 @@ export async function resolveMatchesForUser(
     return { found: false };
   }
 
-  const { data: allOthersRaw, error: othersErr } = await supabase
-    .from('users')
-    .select(PUBLIC_USER_SELECT)
-    .neq('id', userId)
-    .order('is_demo', { ascending: true })
-    .order('created_at', { ascending: false })
-    .limit(120);
+  const [{ data: allOthersRaw, error: othersErr }, { count: realTotalCount }] = await Promise.all([
+    supabase
+      .from('users')
+      .select(PUBLIC_USER_SELECT)
+      .neq('id', userId)
+      .order('is_demo', { ascending: true })
+      .order('created_at', { ascending: false })
+      .limit(MAX_POOL_FETCH),
+    supabase
+      .from('users')
+      .select('id', { count: 'exact', head: true })
+      .eq('is_demo', false),
+  ]);
 
   if (othersErr) {
     metric('nosso_distrito.match_request', 1, { provider: 'db', outcome: 'error' });
@@ -119,7 +151,10 @@ export async function resolveMatchesForUser(
 
   const updatedMs = userRow.matches_updated_at ? new Date(userRow.matches_updated_at).getTime() : 0;
   const ageMs = Date.now() - updatedMs;
-  const poolUnchanged = userRow.matches_pool_count === pool.length;
+  const poolDelta = Math.abs(pool.length - userRow.matches_pool_count);
+  const poolGrowthThreshold = Math.max(5, Math.ceil(userRow.matches_pool_count * 0.1));
+  const poolSignificantlyChanged =
+    poolDelta >= poolGrowthThreshold && ageMs >= MIN_POOL_RECOMPUTE_INTERVAL_MS;
   const cachedMatches = userRow.cached_matches;
 
   let matchResult: MatchResult;
@@ -130,14 +165,15 @@ export async function resolveMatchesForUser(
   if (
     cachedMatches &&
     isCacheUsable(cachedMatches, poolIds) &&
-    poolUnchanged &&
+    !poolSignificantlyChanged &&
     ((!force && ageMs < CACHE_TTL_MS) || (force && ageMs < FORCE_COOLDOWN_MS))
   ) {
     matchResult = cachedMatches;
     cacheHit = true;
   } else {
     const cleanUser = stripCacheFields(userRow);
-    const generated = await generateEcosystemMatches(cleanUser, pool);
+    const aiPool = selectCandidatesForAi(cleanUser, pool);
+    const generated = await generateEcosystemMatches(cleanUser, aiPool);
     matchResult = generated.matches;
     providerLabel = generated.provider;
     effectiveUpdatedAt = new Date().toISOString();
@@ -184,7 +220,7 @@ export async function resolveMatchesForUser(
     provider: providerLabel,
   });
 
-  const realCountTotal = realOthers.length + (userRow.is_demo ? 0 : 1);
+  const realCountTotal = realTotalCount ?? realOthers.length + (userRow.is_demo ? 0 : 1);
 
   return {
     found: true,
@@ -197,7 +233,7 @@ export async function resolveMatchesForUser(
         synergies: enrichBucket(matchResult.synergies),
       },
       poolStats: {
-        totalParticipants: pool.length + 1,
+        totalParticipants: usingDemoFallback ? pool.length + 1 : realCountTotal,
         realParticipants: realCountTotal,
         usingDemoFallback,
         updatedAt: effectiveUpdatedAt,

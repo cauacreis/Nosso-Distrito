@@ -1,6 +1,7 @@
 import { NextResponse, connection } from 'next/server';
 import { z } from 'zod';
 import { resolveMatchesForUser } from '@/lib/match-service';
+import { checkRateLimit, rateLimitExceededResponse } from '@/lib/rate-limit';
 import { verifyUserSession } from '@/lib/user-session';
 import { UUID_REGEX } from '@/lib/validation';
 
@@ -40,6 +41,15 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const rl = await checkRateLimit(request, {
+    keyPrefix: 'match-refresh',
+    limit: 20,
+    windowSeconds: 5 * 60,
+  });
+  if (!rl.allowed) {
+    return rateLimitExceededResponse(rl.retryAfterSeconds);
+  }
+
   try {
     const body = await request.json();
     const parsed = MatchBodySchema.safeParse(body);

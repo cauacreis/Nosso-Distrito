@@ -6,12 +6,22 @@ import {
   logAdminRejection,
   verifyAdminPinValue,
 } from '@/lib/admin-auth';
+import { checkRateLimit, rateLimitExceededResponse } from '@/lib/rate-limit';
 
 const LoginSchema = z.object({
   pin: z.string().trim().min(1, 'Informe o PIN de acesso').max(128),
 });
 
 export async function POST(request: Request) {
+  const rl = await checkRateLimit(request, {
+    keyPrefix: 'admin-login',
+    limit: 5,
+    windowSeconds: 15 * 60,
+  });
+  if (!rl.allowed) {
+    return rateLimitExceededResponse(rl.retryAfterSeconds);
+  }
+
   try {
     const body = await request.json();
     const parsed = LoginSchema.safeParse(body);

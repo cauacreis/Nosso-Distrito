@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { logAdminRejection, verifyAdminSession } from '@/lib/admin-auth';
 import { buildDemoSeedRows } from '@/lib/demo-profiles';
+import { checkRateLimit, rateLimitExceededResponse } from '@/lib/rate-limit';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
 
 const ActionSchema = z.object({
@@ -9,6 +10,15 @@ const ActionSchema = z.object({
 });
 
 export async function POST(request: Request) {
+  const rl = await checkRateLimit(request, {
+    keyPrefix: 'admin-demo-cleanup',
+    limit: 15,
+    windowSeconds: 60,
+  });
+  if (!rl.allowed) {
+    return rateLimitExceededResponse(rl.retryAfterSeconds);
+  }
+
   if (!verifyAdminSession(request)) {
     logAdminRejection(request, 'invalid_session');
     return NextResponse.json({ error: 'Sessão administrativa inválida' }, { status: 401 });

@@ -1,6 +1,7 @@
 import { NextResponse, connection } from 'next/server';
 import type { MatchCategoryKey } from '@/config/taxonomy';
 import { logAdminRejection, verifyAdminSession } from '@/lib/admin-auth';
+import { checkRateLimit, rateLimitExceededResponse } from '@/lib/rate-limit';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
 import type { AdminFeedbackEntry, AdminMetricsPayload, TagCountItem } from '@/lib/types';
 
@@ -40,6 +41,15 @@ function tallyTags(rows: MetricUserRow[], field: 'seeking_tags' | 'offering_tags
 
 export async function GET(request: Request) {
   await connection();
+  const rl = await checkRateLimit(request, {
+    keyPrefix: 'admin-metrics',
+    limit: 60,
+    windowSeconds: 60,
+  });
+  if (!rl.allowed) {
+    return rateLimitExceededResponse(rl.retryAfterSeconds);
+  }
+
   if (!verifyAdminSession(request)) {
     logAdminRejection(request, 'invalid_session');
     return NextResponse.json({ error: 'Sessão administrativa inválida' }, { status: 401 });

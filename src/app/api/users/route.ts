@@ -2,10 +2,20 @@ import { NextResponse } from 'next/server';
 import { metric } from '@vercel/functions';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
 import { PUBLIC_USER_SELECT } from '@/lib/match-service';
+import { checkRateLimit, rateLimitExceededResponse } from '@/lib/rate-limit';
 import { issueUserSession } from '@/lib/user-session';
 import { validateProfilePayload } from '@/lib/validation';
 
 export async function POST(request: Request) {
+  const rl = await checkRateLimit(request, {
+    keyPrefix: 'users-create',
+    limit: 10,
+    windowSeconds: 15 * 60,
+  });
+  if (!rl.allowed) {
+    return rateLimitExceededResponse(rl.retryAfterSeconds);
+  }
+
   const startedAt = performance.now();
 
   try {
