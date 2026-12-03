@@ -25,8 +25,18 @@ export async function POST(request: Request) {
 
   const startedAt = performance.now();
 
+  let body: unknown;
   try {
-    const body = await request.json();
+    body = await request.json();
+  } catch {
+    metric('nosso_distrito.user_registered', 1, { outcome: 'error' });
+    return NextResponse.json(
+      { error: 'Requisição inválida ao cadastrar participante.' },
+      { status: 400 }
+    );
+  }
+
+  try {
     const validated = validateProfilePayload(body);
 
     if (!validated.ok) {
@@ -61,8 +71,8 @@ export async function POST(request: Request) {
   } catch {
     metric('nosso_distrito.user_registered', 1, { outcome: 'error' });
     return NextResponse.json(
-      { error: 'Requisição inválida ao cadastrar participante.' },
-      { status: 400 }
+      { error: 'Erro interno ao cadastrar participante. Tente novamente.' },
+      { status: 500 }
     );
   }
 }

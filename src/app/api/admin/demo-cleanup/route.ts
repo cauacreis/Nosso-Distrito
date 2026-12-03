@@ -24,8 +24,14 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Sessão administrativa inválida' }, { status: 401 });
   }
 
+  let body: unknown;
   try {
-    const body = await request.json();
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: 'Requisição inválida' }, { status: 400 });
+  }
+
+  try {
     const parsed = ActionSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: 'Ação inválida' }, { status: 400 });
@@ -67,6 +73,6 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ ok: true, action: 'reseed_demos' });
   } catch {
-    return NextResponse.json({ error: 'Requisição inválida' }, { status: 400 });
+    return NextResponse.json({ error: 'Erro ao processar limpeza de perfis' }, { status: 500 });
   }
 }

@@ -20,25 +20,29 @@ export async function GET(request: Request, context: RouteContext) {
     return NextResponse.json({ error: 'Sessão inválida ou expirada' }, { status: 403 });
   }
 
-  const supabase = getSupabaseAdmin();
-  const { data, error } = await supabase
-    .from('users')
-    .select(PUBLIC_USER_SELECT)
-    .eq('id', id)
-    .maybeSingle();
+  try {
+    const supabase = getSupabaseAdmin();
+    const { data, error } = await supabase
+      .from('users')
+      .select(PUBLIC_USER_SELECT)
+      .eq('id', id)
+      .maybeSingle();
 
-  if (error) {
+    if (error) {
+      return NextResponse.json({ error: 'Erro ao consultar perfil' }, { status: 500 });
+    }
+
+    if (!data) {
+      return NextResponse.json({ error: 'Perfil não encontrado' }, { status: 404 });
+    }
+
+    return NextResponse.json(
+      { user: data },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
+  } catch {
     return NextResponse.json({ error: 'Erro ao consultar perfil' }, { status: 500 });
   }
-
-  if (!data) {
-    return NextResponse.json({ error: 'Perfil não encontrado' }, { status: 404 });
-  }
-
-  return NextResponse.json(
-    { user: data },
-    { headers: { 'Cache-Control': 'no-store' } }
-  );
 }
 
 export async function PATCH(request: Request, context: RouteContext) {
@@ -51,8 +55,14 @@ export async function PATCH(request: Request, context: RouteContext) {
     return NextResponse.json({ error: 'Sessão inválida ou expirada' }, { status: 403 });
   }
 
+  let body: unknown;
   try {
-    const body = await request.json();
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: 'Dados inválidos para atualização' }, { status: 400 });
+  }
+
+  try {
     const validated = validateProfilePayload(body);
 
     if (!validated.ok) {
@@ -85,6 +95,7 @@ export async function PATCH(request: Request, context: RouteContext) {
     metric('nosso_distrito.user_updated', 1, { outcome: 'success' });
     return NextResponse.json({ user: data });
   } catch {
-    return NextResponse.json({ error: 'Dados inválidos para atualização' }, { status: 400 });
+    metric('nosso_distrito.user_updated', 1, { outcome: 'error' });
+    return NextResponse.json({ error: 'Não foi possível atualizar seu perfil' }, { status: 500 });
   }
 }

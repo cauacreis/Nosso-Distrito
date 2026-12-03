@@ -50,8 +50,14 @@ export async function POST(request: Request) {
     return rateLimitExceededResponse(rl.retryAfterSeconds);
   }
 
+  let body: unknown;
   try {
-    const body = await request.json();
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: 'Requisição JSON inválida' }, { status: 400 });
+  }
+
+  try {
     const parsed = MatchBodySchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(

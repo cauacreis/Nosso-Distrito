@@ -5,8 +5,15 @@ import { verifyUserSession } from '@/lib/user-session';
 import { ConnectionInputSchema } from '@/lib/validation';
 
 export async function POST(request: Request) {
+  let body: unknown;
   try {
-    const body = await request.json();
+    body = await request.json();
+  } catch {
+    metric('nosso_distrito.connection_saved', 1, { status: 'unknown', outcome: 'error' });
+    return NextResponse.json({ error: 'Requisição inválida' }, { status: 400 });
+  }
+
+  try {
     const parsed = ConnectionInputSchema.safeParse(body);
 
     if (!parsed.success) {
@@ -68,6 +75,12 @@ export async function POST(request: Request) {
 
     if (error || !data) {
       metric('nosso_distrito.connection_saved', 1, { status: input.status, outcome: 'error' });
+      if (error?.code === '23503') {
+        return NextResponse.json(
+          { error: 'Participante de origem ou destino não encontrado' },
+          { status: 404 }
+        );
+      }
       return NextResponse.json(
         { error: 'Erro ao salvar registro de conexão' },
         { status: 500 }
@@ -78,6 +91,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ connection: data });
   } catch {
     metric('nosso_distrito.connection_saved', 1, { status: 'unknown', outcome: 'error' });
-    return NextResponse.json({ error: 'Requisição inválida' }, { status: 400 });
+    return NextResponse.json({ error: 'Erro ao salvar registro de conexão' }, { status: 500 });
   }
 }
