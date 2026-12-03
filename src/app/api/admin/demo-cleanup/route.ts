@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { logAdminRejection, verifyAdminSession } from '@/lib/admin-auth';
+import { requireAdminSession } from '@/lib/admin-auth';
 import { buildDemoSeedRows } from '@/lib/demo-profiles';
-import { checkRateLimit, rateLimitExceededResponse } from '@/lib/rate-limit';
+import { parseJsonBodyWithLimit } from '@/lib/request-security';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
 
 const ActionSchema = z.object({
@@ -10,26 +10,20 @@ const ActionSchema = z.object({
 });
 
 export async function POST(request: Request) {
-  const rl = await checkRateLimit(request, {
+  const authError = await requireAdminSession(request, {
     keyPrefix: 'admin-demo-cleanup',
     limit: 15,
     windowSeconds: 60,
   });
-  if (!rl.allowed) {
-    return rateLimitExceededResponse(rl.retryAfterSeconds);
+  if (authError) {
+    return authError;
   }
 
-  if (!verifyAdminSession(request)) {
-    logAdminRejection(request, 'invalid_session');
-    return NextResponse.json({ error: 'Sessão administrativa inválida' }, { status: 401 });
+  const parsedBody = await parseJsonBodyWithLimit(request, 2048);
+  if (!parsedBody.ok) {
+    return parsedBody.response;
   }
-
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: 'Requisição inválida' }, { status: 400 });
-  }
+  const body = parsedBody.data;
 
   try {
     const parsed = ActionSchema.safeParse(body);

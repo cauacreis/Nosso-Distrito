@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Lock, QrCode, RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
+import { Lock, LogOut, QrCode, RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
 import { CATEGORY_LABEL_MAP, MATCH_CATEGORIES } from '@/config/taxonomy';
 import { AdminProfilesManager } from '@/components/AdminProfilesManager';
 import { BrandHeader } from '@/components/BrandHeader';
@@ -171,6 +171,13 @@ export function AdminMetricsView() {
     }
   }
 
+  async function handleLogout() {
+    await fetch('/api/admin/login', { method: 'DELETE' }).catch(() => undefined);
+    setAuthenticated(false);
+    setMetrics(null);
+    setAuthError(null);
+  }
+
   if (!authenticated || !metrics) {
     return (
       <div className="min-h-screen flex flex-col bg-[#f7f4ee]">
@@ -277,6 +284,15 @@ export function AdminMetricsView() {
               <QrCode className="h-4 w-4 text-[#5e554a]" strokeWidth={1.5} aria-hidden="true" />
               <span className="hidden sm:inline">Projetar QR</span>
             </Link>
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              aria-label="Sair do painel administrativo"
+              className="btn-interactive inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[rgba(31,27,22,0.14)] bg-[#fdfbf7] px-2.5 text-sm font-medium text-[#5e554a] hover:border-[#c81e1e]/40 hover:text-[#c81e1e]"
+            >
+              <LogOut className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+              <span className="hidden sm:inline">Sair</span>
+            </button>
           </>
         }
       />

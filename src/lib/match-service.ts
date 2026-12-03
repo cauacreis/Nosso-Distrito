@@ -18,9 +18,9 @@ export const PUBLIC_USER_SELECT =
 
 const CACHE_TTL_MS = 15 * 60 * 1000;
 const FORCE_COOLDOWN_MS = 4 * 1000;
-const MIN_POOL_RECOMPUTE_INTERVAL_MS = 30 * 1000;
+const LARGE_POOL_RECOMPUTE_INTERVAL_MS = 2 * 60 * 1000;
 const REAL_POOL_SMALL_THRESHOLD = 25;
-const MAX_POOL_FETCH = 400;
+const MAX_POOL_FETCH = 1000;
 const MAX_LLM_CANDIDATES = 60;
 
 interface UserRowWithCache extends UserProfile {
@@ -182,12 +182,11 @@ export async function resolveMatchesForUser(
   }, 0);
   const hasNewerRealParticipant = latestRealActivityMs > updatedMs;
   const poolDelta = Math.abs(pool.length - userRow.matches_pool_count);
-  const poolGrowthThreshold = Math.max(3, Math.ceil(userRow.matches_pool_count * 0.1));
+  const poolGrowthThreshold = Math.max(5, Math.ceil(userRow.matches_pool_count * 0.1));
   const poolSignificantlyChanged =
     realOthers.length < REAL_POOL_SMALL_THRESHOLD
       ? (pool.length !== userRow.matches_pool_count || hasNewerRealParticipant) && ageMs >= 3_000
-      : (poolDelta >= poolGrowthThreshold || hasNewerRealParticipant) &&
-        ageMs >= MIN_POOL_RECOMPUTE_INTERVAL_MS;
+      : poolDelta >= poolGrowthThreshold && ageMs >= LARGE_POOL_RECOMPUTE_INTERVAL_MS;
   const cachedMatches = userRow.cached_matches;
 
   let matchResult: MatchResult;

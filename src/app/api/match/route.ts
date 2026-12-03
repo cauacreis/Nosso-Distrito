@@ -2,6 +2,7 @@ import { NextResponse, connection } from 'next/server';
 import { z } from 'zod';
 import { resolveMatchesForUser } from '@/lib/match-service';
 import { checkRateLimit, rateLimitExceededResponse } from '@/lib/rate-limit';
+import { parseJsonBodyWithLimit, verifySameOrigin } from '@/lib/request-security';
 import { verifyUserSession } from '@/lib/user-session';
 import { UUID_REGEX } from '@/lib/validation';
 
@@ -12,6 +13,15 @@ const MatchBodySchema = z.object({
 
 export async function GET(request: Request) {
   await connection();
+  const ipRl = await checkRateLimit(request, {
+    keyPrefix: 'match-read-ip',
+    limit: 800,
+    windowSeconds: 5 * 60,
+  });
+  if (!ipRl.allowed) {
+    return rateLimitExceededResponse(ipRl.retryAfterSeconds);
+  }
+
   const { searchParams } = new URL(request.url);
   const userId = searchParams.get('userId') || '';
 
@@ -21,6 +31,16 @@ export async function GET(request: Request) {
 
   if (!verifyUserSession(request, userId)) {
     return NextResponse.json({ error: 'Sessão inválida ou expirada' }, { status: 403 });
+  }
+
+  const userRl = await checkRateLimit(request, {
+    keyPrefix: 'match-read-user',
+    limit: 60,
+    windowSeconds: 5 * 60,
+    identifier: userId,
+  });
+  if (!userRl.allowed) {
+    return rateLimitExceededResponse(userRl.retryAfterSeconds);
   }
 
   try {
@@ -41,21 +61,25 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const originErr = verifySameOrigin(request);
+  if (originErr) {
+    return originErr;
+  }
+
   const rl = await checkRateLimit(request, {
     keyPrefix: 'match-refresh',
-    limit: 180,
+    limit: 600,
     windowSeconds: 5 * 60,
   });
   if (!rl.allowed) {
     return rateLimitExceededResponse(rl.retryAfterSeconds);
   }
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: 'Requisição JSON inválida' }, { status: 400 });
+  const parsedBody = await parseJsonBodyWithLimit(request, 2048);
+  if (!parsedBody.ok) {
+    return parsedBody.response;
   }
+  const body = parsedBody.data;
 
   try {
     const parsed = MatchBodySchema.safeParse(body);
@@ -72,7 +96,7 @@ export async function POST(request: Request) {
 
     const userRl = await checkRateLimit(request, {
       keyPrefix: 'match-refresh-user',
-      limit: 15,
+      limit: 12,
       windowSeconds: 5 * 60,
       identifier: parsed.data.userId,
     });

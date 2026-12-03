@@ -2,6 +2,8 @@ import { NextResponse, connection } from 'next/server';
 import { metric } from '@vercel/functions';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
 import { PUBLIC_USER_SELECT } from '@/lib/match-service';
+import { checkRateLimit, rateLimitExceededResponse } from '@/lib/rate-limit';
+import { parseJsonBodyWithLimit, verifySameOrigin } from '@/lib/request-security';
 import { verifyUserSession } from '@/lib/user-session';
 import { UUID_REGEX, validateProfilePayload } from '@/lib/validation';
 
@@ -11,6 +13,15 @@ interface RouteContext {
 
 export async function GET(request: Request, context: RouteContext) {
   await connection();
+  const ipRl = await checkRateLimit(request, {
+    keyPrefix: 'users-read-ip',
+    limit: 600,
+    windowSeconds: 5 * 60,
+  });
+  if (!ipRl.allowed) {
+    return rateLimitExceededResponse(ipRl.retryAfterSeconds);
+  }
+
   const { id } = await context.params;
   if (!UUID_REGEX.test(id)) {
     return NextResponse.json({ error: 'Identificador inválido' }, { status: 400 });
@@ -18,6 +29,16 @@ export async function GET(request: Request, context: RouteContext) {
 
   if (!verifyUserSession(request, id)) {
     return NextResponse.json({ error: 'Sessão inválida ou expirada' }, { status: 403 });
+  }
+
+  const userRl = await checkRateLimit(request, {
+    keyPrefix: 'users-read-user',
+    limit: 60,
+    windowSeconds: 5 * 60,
+    identifier: id,
+  });
+  if (!userRl.allowed) {
+    return rateLimitExceededResponse(userRl.retryAfterSeconds);
   }
 
   try {
@@ -46,6 +67,20 @@ export async function GET(request: Request, context: RouteContext) {
 }
 
 export async function PATCH(request: Request, context: RouteContext) {
+  const originErr = verifySameOrigin(request);
+  if (originErr) {
+    return originErr;
+  }
+
+  const ipRl = await checkRateLimit(request, {
+    keyPrefix: 'users-update-ip',
+    limit: 300,
+    windowSeconds: 10 * 60,
+  });
+  if (!ipRl.allowed) {
+    return rateLimitExceededResponse(ipRl.retryAfterSeconds);
+  }
+
   const { id } = await context.params;
   if (!UUID_REGEX.test(id)) {
     return NextResponse.json({ error: 'Identificador inválido' }, { status: 400 });
@@ -55,12 +90,21 @@ export async function PATCH(request: Request, context: RouteContext) {
     return NextResponse.json({ error: 'Sessão inválida ou expirada' }, { status: 403 });
   }
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: 'Dados inválidos para atualização' }, { status: 400 });
+  const userRl = await checkRateLimit(request, {
+    keyPrefix: 'users-update-user',
+    limit: 20,
+    windowSeconds: 10 * 60,
+    identifier: id,
+  });
+  if (!userRl.allowed) {
+    return rateLimitExceededResponse(userRl.retryAfterSeconds);
   }
+
+  const parsedBody = await parseJsonBodyWithLimit(request);
+  if (!parsedBody.ok) {
+    return parsedBody.response;
+  }
+  const body = parsedBody.data;
 
   try {
     const validated = validateProfilePayload(body);

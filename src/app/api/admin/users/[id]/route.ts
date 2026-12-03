@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireAdminSession } from '@/lib/admin-auth';
 import { invalidateRealUsersMatchCache, PUBLIC_USER_SELECT } from '@/lib/match-service';
+import { parseJsonBodyWithLimit } from '@/lib/request-security';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
 import { UUID_REGEX, validateAdminProfilePayload } from '@/lib/validation';
 
@@ -23,12 +24,11 @@ export async function PATCH(request: Request, context: RouteContext) {
     return NextResponse.json({ error: 'Identificador inválido' }, { status: 400 });
   }
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: 'Dados inválidos para atualização' }, { status: 400 });
+  const parsedBody = await parseJsonBodyWithLimit(request);
+  if (!parsedBody.ok) {
+    return parsedBody.response;
   }
+  const body = parsedBody.data;
 
   try {
     const validated = validateAdminProfilePayload(body);

@@ -5,26 +5,38 @@ import { normalizeContact } from '@/lib/contact';
 const VALID_SEEKING = new Set(SEEKING_OPTIONS.map((o) => o.id));
 const VALID_OFFERING = new Set(OFFERING_OPTIONS.map((o) => o.id));
 
+function sanitizeTextInput(value: string): string {
+  return value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim();
+}
+
 export const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export const ProfileInputSchema = z.object({
   name: z
     .string()
-    .trim()
-    .min(2, 'Informe seu nome (mínimo 2 caracteres)')
-    .max(80, 'Nome muito longo (máximo 80 caracteres)'),
+    .transform(sanitizeTextInput)
+    .pipe(
+      z
+        .string()
+        .min(2, 'Informe seu nome (mínimo 2 caracteres)')
+        .max(80, 'Nome muito longo (máximo 80 caracteres)')
+    ),
   organization: z
     .string()
-    .trim()
-    .max(80, 'Instituição ou empresa muito longa (máximo 80 caracteres)')
+    .transform(sanitizeTextInput)
+    .pipe(z.string().max(80, 'Instituição ou empresa muito longa (máximo 80 caracteres)'))
     .optional()
     .default(''),
   contact_info: z
     .string()
-    .trim()
-    .min(4, 'Informe seu WhatsApp com DDD ou link do LinkedIn')
-    .max(200, 'Contato muito longo'),
+    .transform(sanitizeTextInput)
+    .pipe(
+      z
+        .string()
+        .min(4, 'Informe seu WhatsApp com DDD ou link do LinkedIn')
+        .max(200, 'Contato muito longo')
+    ),
   seeking_tags: z
     .array(z.string().trim())
     .max(8)
@@ -32,8 +44,8 @@ export const ProfileInputSchema = z.object({
     .transform((tags) => Array.from(new Set(tags.filter((t) => VALID_SEEKING.has(t))))),
   seeking_note: z
     .string()
-    .trim()
-    .max(120, 'Detalhe do que busca deve ter no máximo 120 caracteres')
+    .transform(sanitizeTextInput)
+    .pipe(z.string().max(120, 'Detalhe do que busca deve ter no máximo 120 caracteres'))
     .optional()
     .default(''),
   offering_tags: z
@@ -43,15 +55,19 @@ export const ProfileInputSchema = z.object({
     .transform((tags) => Array.from(new Set(tags.filter((t) => VALID_OFFERING.has(t))))),
   offering_note: z
     .string()
-    .trim()
-    .max(120, 'Detalhe do que oferece deve ter no máximo 120 caracteres')
+    .transform(sanitizeTextInput)
+    .pipe(z.string().max(120, 'Detalhe do que oferece deve ter no máximo 120 caracteres'))
     .optional()
     .default(''),
   context: z
     .string()
-    .trim()
-    .min(10, 'Conte rapidamente seu contexto ou objetivo (mínimo 10 caracteres)')
-    .max(280, 'Contexto deve ter no máximo 280 caracteres'),
+    .transform(sanitizeTextInput)
+    .pipe(
+      z
+        .string()
+        .min(10, 'Conte rapidamente seu contexto ou objetivo (mínimo 10 caracteres)')
+        .max(280, 'Contexto deve ter no máximo 280 caracteres')
+    ),
   open_to_meetup: z.boolean().optional().default(true),
 });
 
@@ -143,8 +159,8 @@ export const ConnectionInputSchema = z.object({
   is_useful: z.boolean().default(false),
   feedback_comment: z
     .string()
-    .trim()
-    .max(400, 'Comentário deve ter no máximo 400 caracteres')
+    .transform(sanitizeTextInput)
+    .pipe(z.string().max(400, 'Comentário deve ter no máximo 400 caracteres'))
     .optional()
     .nullable(),
 });

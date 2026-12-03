@@ -1,17 +1,32 @@
 import { NextResponse } from 'next/server';
 import { metric } from '@vercel/functions';
+import { checkRateLimit, rateLimitExceededResponse } from '@/lib/rate-limit';
+import { parseJsonBodyWithLimit, verifySameOrigin } from '@/lib/request-security';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
 import { verifyUserSession } from '@/lib/user-session';
 import { ConnectionInputSchema } from '@/lib/validation';
 
 export async function POST(request: Request) {
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    metric('nosso_distrito.connection_saved', 1, { status: 'unknown', outcome: 'error' });
-    return NextResponse.json({ error: 'Requisição inválida' }, { status: 400 });
+  const originErr = verifySameOrigin(request);
+  if (originErr) {
+    return originErr;
   }
+
+  const ipRl = await checkRateLimit(request, {
+    keyPrefix: 'connections-ip',
+    limit: 600,
+    windowSeconds: 10 * 60,
+  });
+  if (!ipRl.allowed) {
+    return rateLimitExceededResponse(ipRl.retryAfterSeconds);
+  }
+
+  const parsedBody = await parseJsonBodyWithLimit(request, 4096);
+  if (!parsedBody.ok) {
+    metric('nosso_distrito.connection_saved', 1, { status: 'unknown', outcome: 'error' });
+    return parsedBody.response;
+  }
+  const body = parsedBody.data;
 
   try {
     const parsed = ConnectionInputSchema.safeParse(body);
@@ -27,6 +42,16 @@ export async function POST(request: Request) {
     const input = parsed.data;
     if (!verifyUserSession(request, input.from_user_id)) {
       return NextResponse.json({ error: 'Sessão inválida ou expirada' }, { status: 403 });
+    }
+
+    const userRl = await checkRateLimit(request, {
+      keyPrefix: 'connections-user',
+      limit: 60,
+      windowSeconds: 10 * 60,
+      identifier: input.from_user_id,
+    });
+    if (!userRl.allowed) {
+      return rateLimitExceededResponse(userRl.retryAfterSeconds);
     }
 
     if (input.from_user_id === input.to_user_id) {

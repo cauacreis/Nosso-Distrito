@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { buildContactHref, getContactDisplayLabel } from '@/lib/contact';
 import { checkRateLimit, rateLimitExceededResponse } from '@/lib/rate-limit';
+import { parseJsonBodyWithLimit, verifySameOrigin } from '@/lib/request-security';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
 import type { ContactType } from '@/lib/types';
 import { verifyUserSession } from '@/lib/user-session';
@@ -22,21 +23,26 @@ interface ContactLookupRow {
 }
 
 export async function POST(request: Request) {
+  const originErr = verifySameOrigin(request);
+  if (originErr) {
+    return originErr;
+  }
+
+  // Shared venue-Wi-Fi ceiling; per-user limit below protects against contact scraping
   const ipRl = await checkRateLimit(request, {
     keyPrefix: 'directory-contact-ip',
-    limit: 60,
+    limit: 600,
     windowSeconds: 10 * 60,
   });
   if (!ipRl.allowed) {
     return rateLimitExceededResponse(ipRl.retryAfterSeconds);
   }
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: 'Requisição JSON inválida' }, { status: 400 });
+  const parsedBody = await parseJsonBodyWithLimit(request, 2048);
+  if (!parsedBody.ok) {
+    return parsedBody.response;
   }
+  const body = parsedBody.data;
 
   try {
     const parsed = DirectoryContactRequestSchema.safeParse(body);
@@ -58,7 +64,7 @@ export async function POST(request: Request) {
 
     const userRl = await checkRateLimit(request, {
       keyPrefix: 'directory-contact-user',
-      limit: 25,
+      limit: 20,
       windowSeconds: 10 * 60,
       identifier: userId,
     });
@@ -69,7 +75,12 @@ export async function POST(request: Request) {
     const supabase = getSupabaseAdmin();
     const [{ data: currentUser, error: currentErr }, { data: targetUser, error: targetErr }] =
       await Promise.all([
-        supabase.from('users').select('id, name').eq('id', userId).maybeSingle<{ id: string; name: string }>(),
+        supabase
+          .from('users')
+          .select('id, name, is_demo')
+          .eq('id', userId)
+          .eq('is_demo', false)
+          .maybeSingle<{ id: string; name: string; is_demo: boolean }>(),
         supabase
           .from('users')
           .select('id, name, contact_info, contact_type, open_to_meetup, is_demo')
