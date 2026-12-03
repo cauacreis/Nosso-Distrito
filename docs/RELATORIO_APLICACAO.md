@@ -114,9 +114,9 @@ Definido em `supabase/migrations/20261202180000_init_nosso_distrito.sql`:
 | **F-03** | **Corrigido** | `src/lib/admin-auth.ts`, `.env.example` | `a5ebb87` | Subir sem `ADMIN_PIN` e enviar `POST /api/admin/login` com `{"pin":"2026"}` → deve retornar `401`. |
 | **F-04** | **Corrigido** | `src/app/api/match/route.ts`, `src/components/MatchesDashboard.tsx` | `84a0c68` | Chamar `GET /api/match?userId=<id>` sem cookie → deve retornar `403` sem expor `contact_info`. |
 | **F-05** | **Corrigido** | `src/lib/rate-limit.ts`, `src/lib/match-service.ts`, rotas `/api/users`, `/api/match`, `/api/metrics`, `/api/admin/*` | `7e733b5` | Enviar >5 `POST /api/admin/login` em sequência do mesmo IP → 6ª tentativa retorna `429`. |
-| **F-06** | **Corrigido** | `src/app/api/admin/login/route.ts`, `src/app/api/metrics/route.ts`, `src/app/api/admin/demo-cleanup/route.ts`, `src/components/AdminMetricsView.tsx` | `eb46304` | Acessar `/admin-metricas?pin=...` e inspecionar `sessionStorage`: PIN não deve ser lido nem salvo; login ocorre via `POST /api/admin/login` com cookie `HttpOnly`. |
+| **F-06** | **Corrigido** | `src/app/api/admin/login/route.ts`, `src/app/api/metrics/route.ts`, `src/app/api/admin/demo-cleanup/route.ts`, `src/components/AdminMetricsView.tsx` | `eb46304`, `4cf5178` | Acessar `/admin-metricas?pin=...` e inspecionar `sessionStorage`: PIN não deve ser lido nem salvo; login ocorre via `POST /api/admin/login` com cookie `HttpOnly`. |
 | **F-07** | **Corrigido** | `src/lib/ai-matcher.ts` | `dab8604` | Inspecionar `buildMatchPrompt` (`<UNTRUSTED_*_JSON>`) e `sanitizeReason` (remove tags HTML e URLs). |
-| **F-08** | **Corrigido** | `next.config.ts` | `1463811` | Inspecionar headers HTTP da resposta (`curl -I`) após `next start`: verificar `Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`. |
+| **F-08** | **Corrigido** | `next.config.ts` | `1463811`, `2e499c5` | Inspecionar headers HTTP da resposta (`curl -I`) após `next start`: verificar `Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`. |
 | **F-09** | **Corrigido** | `src/lib/admin-auth.ts`, `src/app/api/admin/login/route.ts`, `src/app/api/metrics/route.ts`, `src/app/api/admin/demo-cleanup/route.ts` | `eb46304` | Enviar PIN inválido em `/api/admin/login` e confirmar JSON `admin_pin_rejected` nos logs do servidor sem o PIN. |
 | **F-10** | **Corrigido** | `src/lib/admin-auth.ts` | `a5ebb87` | Enviar caracteres UTF-8 multi-byte no PIN em `POST /api/admin/login` → deve retornar `401` (não `500`). |
 | **F-11** | **Corrigido** | `src/lib/contact.ts` | `22fd7ae` | Enviar `http://linkedin.com/in/teste` ou `https://evil.com` em `POST /api/users` → deve retornar `400`. |
@@ -133,13 +133,16 @@ Definido em `supabase/migrations/20261202180000_init_nosso_distrito.sql`:
 
 ---
 
-## 10. Resultado de Lint / Build / Audit
+## 10. Resultado de Lint / Build / Audit e Testes Locais
 
-* **`npm run lint` / `npm run build` (`next build`) / `npm audit`**: **Não executados neste ambiente**, pois os binários `node` e `npm` e o diretório `node_modules` não estão instalados neste workspace.
-* **Próximo passo recomendado antes do deploy**:
-  ```bash
-  npm ci
-  npm run lint
-  npm run build
-  npm audit
-  ```
+* **Ambiente instalado**: Node.js `v22.23.5` e npm `10.9.9` (`npm ci` instalou 450 pacotes; 451 pacotes auditados).
+* **`npm run lint` (`eslint`)**: **Passou** (0 erros, 0 warnings).
+* **`tsc --noEmit`**: **Passou** (0 erros de tipagem).
+* **`npm run build` (`next build` 16.5.0 / Turbopack com `turbopackPluginRuntimeStrategy: "workerThreads"`)**: **Passou** (compilação em 6,0s, checagem TypeScript em 12,5s, 13 páginas estáticas geradas + 7 rotas dinâmicas `/api/*`).
+* **`npm audit`**: **0 vulnerabilidades encontradas** (`found 0 vulnerabilities` em 451 pacotes).
+* **Validação dinâmica local (`next start` em `127.0.0.1:3099`, `NODE_ENV=production`)**:
+  * `GET /` → `200` com todos os headers de segurança (`Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, `Strict-Transport-Security`).
+  * `GET /api/users/[id]`, `PATCH /api/users/[id]`, `GET /api/match` e `POST /api/connections` sem cookie de sessão → `403`.
+  * `POST /api/admin/login` com `{"pin":"2026"}` → `401`; com UTF-8 multi-byte `{"pin":"áéíóú"}` → `401`; com PIN válido → `200` + cookie `nd_admin_session` (`HttpOnly`, `SameSite=lax`, `Secure`); na 6ª tentativa do mesmo IP → `429`.
+  * `POST /api/users` com `http://linkedin.com/in/teste` e `https://evil.com` → `400`.
+* **Pendência única antes do `git push origin main`**: configurar `USER_SESSION_SECRET` e `ADMIN_PIN` nas variáveis de ambiente da Vercel na conta que detém acesso ao projeto.
