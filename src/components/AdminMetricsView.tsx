@@ -2,13 +2,10 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
 import { Lock, QrCode, RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
 import { CATEGORY_LABEL_MAP, MATCH_CATEGORIES } from '@/config/taxonomy';
 import { BrandHeader } from '@/components/BrandHeader';
 import type { AdminMetricsPayload } from '@/lib/types';
-
-const ADMIN_PIN_STORAGE = 'nosso_distrito_admin_pin';
 
 function formatTime(iso: string): string {
   try {
@@ -22,11 +19,8 @@ function formatTime(iso: string): string {
 }
 
 export function AdminMetricsView() {
-  const searchParams = useSearchParams();
-  const queryPin = searchParams.get('pin')?.trim() || '';
-
-  const [pinInput, setPinInput] = useState(queryPin);
-  const [activePin, setActivePin] = useState<string | null>(null);
+  const [pinInput, setPinInput] = useState('');
+  const [authenticated, setAuthenticated] = useState(false);
   const [metrics, setMetrics] = useState<AdminMetricsPayload | null>(null);
   const [loading, setLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -34,22 +28,19 @@ export function AdminMetricsView() {
   const [confirmClearDemos, setConfirmClearDemos] = useState(false);
   const [autoRefresh, setAutoRefresh] = useState(true);
 
-  const fetchMetrics = useCallback(async (pin: string) => {
+  const fetchMetrics = useCallback(async () => {
     setLoading(true);
     setAuthError(null);
 
     try {
       const res = await fetch('/api/metrics', {
-        headers: { 'x-admin-pin': pin },
         cache: 'no-store',
       });
 
       if (res.status === 401) {
-        window.sessionStorage.removeItem(ADMIN_PIN_STORAGE);
-        setActivePin(null);
+        setAuthenticated(false);
         setMetrics(null);
-        setAuthError('PIN incorreto. Confira com a equipe organizadora.');
-        return;
+        return false;
       }
 
       if (!res.ok) {
@@ -57,73 +48,31 @@ export function AdminMetricsView() {
       }
 
       const payload = (await res.json()) as AdminMetricsPayload;
-      window.sessionStorage.setItem(ADMIN_PIN_STORAGE, pin);
-      setActivePin(pin);
+      setAuthenticated(true);
       setMetrics(payload);
+      return true;
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Erro ao buscar métricas');
+      return false;
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
-    const storedPin = window.sessionStorage.getItem(ADMIN_PIN_STORAGE);
-    const initialPin = queryPin || storedPin || '';
-    if (!initialPin) return;
-
-    async function boot() {
-      try {
-        const res = await fetch('/api/metrics', {
-          headers: { 'x-admin-pin': initialPin },
-          cache: 'no-store',
-        });
-
-        if (cancelled) return;
-
-        if (res.status === 401) {
-          window.sessionStorage.removeItem(ADMIN_PIN_STORAGE);
-          setPinInput(initialPin);
-          setActivePin(null);
-          setMetrics(null);
-          setAuthError('PIN incorreto. Confira com a equipe organizadora.');
-          return;
-        }
-
-        if (!res.ok) {
-          throw new Error('Não foi possível carregar os indicadores');
-        }
-
-        const payload = (await res.json()) as AdminMetricsPayload;
-        if (cancelled) return;
-        window.sessionStorage.setItem(ADMIN_PIN_STORAGE, initialPin);
-        setPinInput(initialPin);
-        setActivePin(initialPin);
-        setMetrics(payload);
-      } catch (err) {
-        if (!cancelled) {
-          setAuthError(err instanceof Error ? err.message : 'Erro ao buscar métricas');
-        }
-      }
-    }
-
-    void boot();
-    return () => {
-      cancelled = true;
-    };
-  }, [queryPin]);
+    void fetchMetrics();
+  }, [fetchMetrics]);
 
   useEffect(() => {
-    if (!activePin || !autoRefresh) return;
+    if (!authenticated || !autoRefresh) return;
     const timer = window.setInterval(() => {
-      void fetchMetrics(activePin);
+      void fetchMetrics();
     }, 15_000);
     return () => window.clearInterval(timer);
-  }, [activePin, autoRefresh, fetchMetrics]);
+  }, [authenticated, autoRefresh, fetchMetrics]);
 
   async function handleDemoAction(action: 'clear_demos' | 'reseed_demos') {
-    if (!activePin) return;
+    if (!authenticated) return;
     setActionBusy(true);
 
     try {
@@ -131,31 +80,60 @@ export function AdminMetricsView() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-admin-pin': activePin,
         },
         body: JSON.stringify({ action }),
       });
 
+      if (res.status === 401) {
+        setAuthenticated(false);
+        setMetrics(null);
+        setAuthError('Sessão expirada. Informe o PIN novamente.');
+        return;
+      }
+
       if (res.ok) {
         setConfirmClearDemos(false);
-        await fetchMetrics(activePin);
+        await fetchMetrics();
       }
     } finally {
       setActionBusy(false);
     }
   }
 
-  function handlePinSubmit(event: React.FormEvent<HTMLFormElement>) {
+  async function handlePinSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const cleaned = pinInput.trim();
     if (!cleaned) {
       setAuthError('Digite o PIN de acesso da organização');
       return;
     }
-    void fetchMetrics(cleaned);
+
+    setLoading(true);
+    setAuthError(null);
+
+    try {
+      const res = await fetch('/api/admin/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin: cleaned }),
+      });
+
+      if (!res.ok) {
+        const errPayload = (await res.json().catch(() => ({}))) as { error?: string };
+        setAuthError(errPayload.error || 'PIN incorreto. Confira com a equipe organizadora.');
+        setLoading(false);
+        return;
+      }
+
+      setPinInput('');
+      await fetchMetrics();
+    } catch {
+      setAuthError('Erro de conexão ao autenticar');
+      setLoading(false);
+    }
   }
 
-  if (!activePin || !metrics) {
+  if (!authenticated || !metrics) {
     return (
       <div className="min-h-screen flex flex-col bg-[#f7f4ee]">
         <BrandHeader href="/" />
@@ -239,7 +217,7 @@ export function AdminMetricsView() {
             <button
               type="button"
               disabled={loading}
-              onClick={() => void fetchMetrics(activePin)}
+              onClick={() => void fetchMetrics()}
               className="btn-interactive inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#0f6b4b] px-3 text-sm font-medium text-white hover:bg-[#0c573d] disabled:opacity-70"
             >
               <RefreshCw

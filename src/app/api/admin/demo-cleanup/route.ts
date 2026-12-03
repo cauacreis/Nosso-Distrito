@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { verifyAdminPin } from '@/lib/admin-auth';
+import { logAdminRejection, verifyAdminSession } from '@/lib/admin-auth';
 import { buildDemoSeedRows } from '@/lib/demo-profiles';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
 
@@ -9,8 +9,9 @@ const ActionSchema = z.object({
 });
 
 export async function POST(request: Request) {
-  if (!verifyAdminPin(request)) {
-    return NextResponse.json({ error: 'PIN administrativo inválido' }, { status: 401 });
+  if (!verifyAdminSession(request)) {
+    logAdminRejection(request, 'invalid_session');
+    return NextResponse.json({ error: 'Sessão administrativa inválida' }, { status: 401 });
   }
 
   try {

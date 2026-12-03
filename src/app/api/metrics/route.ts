@@ -1,6 +1,6 @@
 import { NextResponse, connection } from 'next/server';
 import type { MatchCategoryKey } from '@/config/taxonomy';
-import { verifyAdminPin } from '@/lib/admin-auth';
+import { logAdminRejection, verifyAdminSession } from '@/lib/admin-auth';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
 import type { AdminFeedbackEntry, AdminMetricsPayload, TagCountItem } from '@/lib/types';
 
@@ -40,8 +40,9 @@ function tallyTags(rows: MetricUserRow[], field: 'seeking_tags' | 'offering_tags
 
 export async function GET(request: Request) {
   await connection();
-  if (!verifyAdminPin(request)) {
-    return NextResponse.json({ error: 'PIN administrativo inválido' }, { status: 401 });
+  if (!verifyAdminSession(request)) {
+    logAdminRejection(request, 'invalid_session');
+    return NextResponse.json({ error: 'Sessão administrativa inválida' }, { status: 401 });
   }
 
   const supabase = getSupabaseAdmin();
