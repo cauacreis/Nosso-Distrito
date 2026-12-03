@@ -58,24 +58,26 @@ export function normalizeContact(rawInput: string): NormalizedContact | InvalidC
 
     try {
       const parsed = new URL(candidate);
-      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-        return { ok: false, error: 'Use um link http/https válido ou número de WhatsApp' };
+      if (parsed.protocol !== 'https:') {
+        return { ok: false, error: 'Use um link HTTPS do LinkedIn ou número de WhatsApp' };
       }
-      if (!parsed.hostname.includes('.')) {
-        return { ok: false, error: 'Link incompleto — informe o endereço completo ou WhatsApp' };
+      const hostname = parsed.hostname.toLowerCase();
+      const isLinkedIn = hostname === 'linkedin.com' || hostname.endsWith('.linkedin.com');
+      if (!isLinkedIn) {
+        return {
+          ok: false,
+          error: 'Informe seu WhatsApp com DDD ou um link válido do LinkedIn (linkedin.com)',
+        };
       }
-      const isLinkedIn = parsed.hostname.toLowerCase().includes('linkedin.com');
       const normalized = parsed.toString();
       return {
         ok: true,
         normalized,
-        contactType: isLinkedIn ? 'linkedin' : 'url',
-        displayValue: isLinkedIn
-          ? `linkedin.com${parsed.pathname === '/' ? '' : parsed.pathname}`
-          : parsed.hostname,
+        contactType: 'linkedin',
+        displayValue: `linkedin.com${parsed.pathname === '/' ? '' : parsed.pathname}`,
       };
     } catch {
-      return { ok: false, error: 'Link inválido — informe um WhatsApp com DDD ou URL completa' };
+      return { ok: false, error: 'Link inválido — informe um WhatsApp com DDD ou URL do LinkedIn' };
     }
   }
 
@@ -133,7 +135,9 @@ export function buildContactHref(
 
   try {
     const url = new URL(target.contact_info);
-    if (url.protocol === 'https:' || url.protocol === 'http:') {
+    const hostname = url.hostname.toLowerCase();
+    const isLinkedIn = hostname === 'linkedin.com' || hostname.endsWith('.linkedin.com');
+    if (url.protocol === 'https:' && isLinkedIn) {
       return url.toString();
     }
   } catch {
