@@ -41,7 +41,7 @@ export function MatchesDashboard() {
               cache: 'no-store',
             });
 
-        if (res.status === 404) {
+        if (res.status === 404 || res.status === 401 || res.status === 403) {
           window.localStorage.removeItem(STORAGE_USER_KEY);
           router.replace('/');
           return;
@@ -89,7 +89,7 @@ export function MatchesDashboard() {
 
         if (cancelled) return;
 
-        if (res.status === 404) {
+        if (res.status === 404 || res.status === 401 || res.status === 403) {
           window.localStorage.removeItem(STORAGE_USER_KEY);
           router.replace('/');
           return;

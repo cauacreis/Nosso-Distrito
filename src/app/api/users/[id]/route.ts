@@ -2,17 +2,22 @@ import { NextResponse, connection } from 'next/server';
 import { metric } from '@vercel/functions';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
 import { PUBLIC_USER_SELECT } from '@/lib/match-service';
+import { verifyUserSession } from '@/lib/user-session';
 import { UUID_REGEX, validateProfilePayload } from '@/lib/validation';
 
 interface RouteContext {
   params: Promise<{ id: string }>;
 }
 
-export async function GET(_request: Request, context: RouteContext) {
+export async function GET(request: Request, context: RouteContext) {
   await connection();
   const { id } = await context.params;
   if (!UUID_REGEX.test(id)) {
     return NextResponse.json({ error: 'Identificador inválido' }, { status: 400 });
+  }
+
+  if (!verifyUserSession(request, id)) {
+    return NextResponse.json({ error: 'Sessão inválida ou expirada' }, { status: 403 });
   }
 
   const supabase = getSupabaseAdmin();
@@ -40,6 +45,10 @@ export async function PATCH(request: Request, context: RouteContext) {
   const { id } = await context.params;
   if (!UUID_REGEX.test(id)) {
     return NextResponse.json({ error: 'Identificador inválido' }, { status: 400 });
+  }
+
+  if (!verifyUserSession(request, id)) {
+    return NextResponse.json({ error: 'Sessão inválida ou expirada' }, { status: 403 });
   }
 
   try {

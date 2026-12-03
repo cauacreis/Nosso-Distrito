@@ -253,6 +253,10 @@ export function ProfileForm() {
       const payload = (await res.json()) as { user?: UserProfile; error?: string };
 
       if (!res.ok || !payload.user) {
+        if (res.status === 401 || res.status === 403) {
+          window.localStorage.removeItem(STORAGE_USER_KEY);
+          setEditingUserId(null);
+        }
         setSubmitError(payload.error || 'Não foi possível salvar seu cadastro. Confira os campos.');
         setIsSubmitting(false);
         return;

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { metric } from '@vercel/functions';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
 import { PUBLIC_USER_SELECT } from '@/lib/match-service';
+import { issueUserSession } from '@/lib/user-session';
 import { validateProfilePayload } from '@/lib/validation';
 
 export async function POST(request: Request) {
@@ -37,7 +38,9 @@ export async function POST(request: Request) {
     metric('nosso_distrito.user_registered', 1, { outcome: 'success' });
     metric('nosso_distrito.user_register_duration_ms', Math.round(performance.now() - startedAt));
 
-    return NextResponse.json({ user: data }, { status: 201 });
+    const response = NextResponse.json({ user: data }, { status: 201 });
+    issueUserSession(response, data.id);
+    return response;
   } catch {
     metric('nosso_distrito.user_registered', 1, { outcome: 'error' });
     return NextResponse.json(

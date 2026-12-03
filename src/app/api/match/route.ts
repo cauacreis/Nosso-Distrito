@@ -1,6 +1,7 @@
 import { NextResponse, connection } from 'next/server';
 import { z } from 'zod';
 import { resolveMatchesForUser } from '@/lib/match-service';
+import { verifyUserSession } from '@/lib/user-session';
 import { UUID_REGEX } from '@/lib/validation';
 
 const MatchBodySchema = z.object({
@@ -15,6 +16,10 @@ export async function GET(request: Request) {
 
   if (!UUID_REGEX.test(userId)) {
     return NextResponse.json({ error: 'Parâmetro userId inválido' }, { status: 400 });
+  }
+
+  if (!verifyUserSession(request, userId)) {
+    return NextResponse.json({ error: 'Sessão inválida ou expirada' }, { status: 403 });
   }
 
   try {
@@ -43,6 +48,10 @@ export async function POST(request: Request) {
         { error: parsed.error.issues[0]?.message || 'Requisição inválida' },
         { status: 400 }
       );
+    }
+
+    if (!verifyUserSession(request, parsed.data.userId)) {
+      return NextResponse.json({ error: 'Sessão inválida ou expirada' }, { status: 403 });
     }
 
     const result = await resolveMatchesForUser(parsed.data.userId, {
