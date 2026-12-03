@@ -3,11 +3,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Pencil, QrCode, RefreshCw, Search, Users } from 'lucide-react';
+import { Pencil, QrCode, RefreshCw, Search, Smartphone, Users, X } from 'lucide-react';
 import { MATCH_CATEGORIES, type MatchCategoryKey } from '@/config/taxonomy';
 import { BrandHeader } from '@/components/BrandHeader';
 import { DirectoryCard } from '@/components/DirectoryCard';
 import { MatchCard } from '@/components/MatchCard';
+import { MultiDeviceModal } from '@/components/MultiDeviceModal';
 import { STORAGE_USER_KEY } from '@/components/ProfileForm';
 import { fetchWithTimeout } from '@/lib/fetch-with-timeout';
 import type { ConnectionSummary, EnrichedMatchResponse } from '@/lib/types';
@@ -40,6 +41,8 @@ export function MatchesDashboard() {
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<ActiveTabKey>('direct_matches');
   const [directoryQuery, setDirectoryQuery] = useState('');
+  const [deviceModalOpen, setDeviceModalOpen] = useState(false);
+  const [pinBannerDismissed, setPinBannerDismissed] = useState(false);
 
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
@@ -220,6 +223,16 @@ export function MatchesDashboard() {
         />
         <span>{refreshing ? 'Atualizando...' : 'Atualizar'}</span>
       </button>
+      <button
+        type="button"
+        disabled={!userId}
+        onClick={() => setDeviceModalOpen(true)}
+        aria-label="Acessar perfil em outro aparelho"
+        className="btn-interactive inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[rgba(31,27,22,0.14)] bg-[#fdfbf7] px-2.5 text-sm font-medium text-[#1f1b16] hover:border-[rgba(31,27,22,0.3)] disabled:opacity-60"
+      >
+        <Smartphone className="h-4 w-4 text-[#5e554a]" strokeWidth={1.5} aria-hidden="true" />
+        <span className="hidden sm:inline">Outro aparelho</span>
+      </button>
       <Link
         href="/?edit=1"
         aria-label="Editar meu perfil"
@@ -299,6 +312,32 @@ export function MatchesDashboard() {
                 className="mb-5 rounded-xl border border-[#c81e1e]/30 bg-[#fdf2f2] px-4 py-3 text-sm font-medium text-[#991b1b]"
               >
                 {error}
+              </div>
+            ) : null}
+
+            {!data.hasAccessPin && !pinBannerDismissed ? (
+              <div className="mb-5 flex items-start justify-between gap-3 rounded-xl border border-[rgba(31,27,22,0.14)] bg-[#fdfbf7] px-4 py-3">
+                <div className="min-w-0 text-xs leading-relaxed text-[#5e554a]">
+                  <span className="font-semibold text-[#1f1b16]">
+                    Quer entrar neste perfil pelo celular ou outro aparelho?
+                  </span>{' '}
+                  Defina um PIN de acesso rápido ou gere um QR Code para transferir sua sessão.{' '}
+                  <button
+                    type="button"
+                    onClick={() => setDeviceModalOpen(true)}
+                    className="font-semibold text-[#0f6b4b] underline"
+                  >
+                    Configurar agora
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPinBannerDismissed(true)}
+                  aria-label="Dispensar aviso"
+                  className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-[#7b7266] hover:bg-[#efe9df]"
+                >
+                  <X className="h-3.5 w-3.5" strokeWidth={1.5} />
+                </button>
               </div>
             ) : null}
 
@@ -520,6 +559,17 @@ export function MatchesDashboard() {
           </div>
         )}
       </main>
+
+      {userId && data && deviceModalOpen ? (
+        <MultiDeviceModal
+          userId={userId}
+          hasAccessPin={data.hasAccessPin}
+          onClose={() => setDeviceModalOpen(false)}
+          onPinSaved={() => {
+            setData((prev) => (prev ? { ...prev, hasAccessPin: true } : prev));
+          }}
+        />
+      ) : null}
     </div>
   );
 }
