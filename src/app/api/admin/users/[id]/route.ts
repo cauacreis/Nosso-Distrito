@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireAdminSession } from '@/lib/admin-auth';
-import { PUBLIC_USER_SELECT } from '@/lib/match-service';
+import { invalidateRealUsersMatchCache, PUBLIC_USER_SELECT } from '@/lib/match-service';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
 import { UUID_REGEX, validateAdminProfilePayload } from '@/lib/validation';
 
@@ -58,6 +58,8 @@ export async function PATCH(request: Request, context: RouteContext) {
       return NextResponse.json({ error: 'Perfil não encontrado' }, { status: 404 });
     }
 
+    await invalidateRealUsersMatchCache();
+
     return NextResponse.json({ user: data });
   } catch {
     return NextResponse.json({ error: 'Não foi possível atualizar o perfil' }, { status: 500 });
@@ -96,10 +98,7 @@ export async function DELETE(request: Request, context: RouteContext) {
       return NextResponse.json({ error: 'Perfil não encontrado' }, { status: 404 });
     }
 
-    await supabase
-      .from('users')
-      .update({ cached_matches: null, matches_updated_at: null, matches_pool_count: 0 })
-      .eq('is_demo', false);
+    await invalidateRealUsersMatchCache();
 
     return NextResponse.json({ ok: true, id: data.id });
   } catch {

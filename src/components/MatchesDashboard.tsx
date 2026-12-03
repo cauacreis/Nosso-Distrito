@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { Pencil, QrCode, RefreshCw, Search, Users } from 'lucide-react';
 import { MATCH_CATEGORIES, type MatchCategoryKey } from '@/config/taxonomy';
 import { BrandHeader } from '@/components/BrandHeader';
+import { DirectoryCard } from '@/components/DirectoryCard';
 import { MatchCard } from '@/components/MatchCard';
 import { STORAGE_USER_KEY } from '@/components/ProfileForm';
 import { fetchWithTimeout } from '@/lib/fetch-with-timeout';
@@ -145,9 +146,7 @@ export function MatchesDashboard() {
   function handleConnectionSaved(toUserId: string, connection: ConnectionSummary) {
     setData((prev) => {
       if (!prev) return prev;
-      const updateBucket = <T extends { user_id: string; existing_connection: ConnectionSummary | null }>(
-        bucket: T[]
-      ): T[] =>
+      const updateBucket = (bucket: EnrichedMatchResponse['matches']['direct_matches']) =>
         bucket.map((entry) =>
           entry.user_id === toUserId ? { ...entry, existing_connection: connection } : entry
         );
@@ -159,7 +158,6 @@ export function MatchesDashboard() {
           facilitators: updateBucket(prev.matches.facilitators),
           synergies: updateBucket(prev.matches.synergies),
         },
-        directory: updateBucket(prev.directory),
       };
     });
   }
@@ -456,13 +454,10 @@ export function MatchesDashboard() {
                   {filteredDirectory.length > 0 ? (
                     <div className="space-y-4">
                       {filteredDirectory.map((entry) => (
-                        <MatchCard
+                        <DirectoryCard
                           key={entry.user_id}
-                          item={entry}
-                          category="synergies"
+                          user={entry.user}
                           currentUserId={data.currentUser.id}
-                          currentUserName={data.currentUser.name}
-                          onConnectionSaved={handleConnectionSaved}
                         />
                       ))}
                     </div>
