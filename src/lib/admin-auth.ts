@@ -30,7 +30,11 @@ function parseCookieValue(cookieHeader: string | null, name: string): string | n
     if (eqIndex === -1) continue;
     const key = part.slice(0, eqIndex).trim();
     if (key === name) {
-      return decodeURIComponent(part.slice(eqIndex + 1).trim());
+      try {
+        return decodeURIComponent(part.slice(eqIndex + 1).trim());
+      } catch {
+        return null;
+      }
     }
   }
   return null;

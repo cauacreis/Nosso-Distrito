@@ -43,7 +43,7 @@ export async function GET(request: Request) {
   await connection();
   const rl = await checkRateLimit(request, {
     keyPrefix: 'admin-metrics',
-    limit: 60,
+    limit: 120,
     windowSeconds: 60,
   });
   if (!rl.allowed) {

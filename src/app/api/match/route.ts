@@ -43,7 +43,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const rl = await checkRateLimit(request, {
     keyPrefix: 'match-refresh',
-    limit: 20,
+    limit: 180,
     windowSeconds: 5 * 60,
   });
   if (!rl.allowed) {
@@ -62,6 +62,16 @@ export async function POST(request: Request) {
 
     if (!verifyUserSession(request, parsed.data.userId)) {
       return NextResponse.json({ error: 'Sessão inválida ou expirada' }, { status: 403 });
+    }
+
+    const userRl = await checkRateLimit(request, {
+      keyPrefix: 'match-refresh-user',
+      limit: 15,
+      windowSeconds: 5 * 60,
+      identifier: parsed.data.userId,
+    });
+    if (!userRl.allowed) {
+      return rateLimitExceededResponse(userRl.retryAfterSeconds);
     }
 
     const result = await resolveMatchesForUser(parsed.data.userId, {

@@ -4,6 +4,7 @@ interface RateLimitOptions {
   keyPrefix: string;
   limit: number;
   windowSeconds: number;
+  identifier?: string;
 }
 
 export interface RateLimitResult {
@@ -114,8 +115,8 @@ export async function checkRateLimit(
   request: Request,
   options: RateLimitOptions
 ): Promise<RateLimitResult> {
-  const ip = getClientIp(request);
-  const key = `rl:${options.keyPrefix}:${ip}`;
+  const subject = options.identifier || getClientIp(request);
+  const key = `rl:${options.keyPrefix}:${subject}`;
 
   const distributed = await checkUpstashRateLimit(key, options.limit, options.windowSeconds);
   if (distributed) {

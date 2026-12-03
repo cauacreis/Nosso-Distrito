@@ -15,7 +15,7 @@ const LoginSchema = z.object({
 export async function POST(request: Request) {
   const rl = await checkRateLimit(request, {
     keyPrefix: 'admin-login',
-    limit: 5,
+    limit: 10,
     windowSeconds: 15 * 60,
   });
   if (!rl.allowed) {

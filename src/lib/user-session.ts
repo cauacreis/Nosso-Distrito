@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { NextResponse } from 'next/server';
 
 const USER_COOKIE_NAME = 'nd_user_session';
@@ -9,13 +9,26 @@ interface UserSessionPayload {
   exp: number;
 }
 
-function getSessionSecret(): string | null {
-  const secret = process.env.USER_SESSION_SECRET?.trim();
-  return secret ? secret : null;
+function getSessionSigningKey(): Buffer | null {
+  const dedicated = process.env.USER_SESSION_SECRET?.trim();
+  if (dedicated) {
+    return createHash('sha256').update(`nd-user-session-v1:${dedicated}`, 'utf8').digest();
+  }
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (serviceKey) {
+    return createHash('sha256')
+      .update(`nd-user-session-supabase-v1:${serviceKey}`, 'utf8')
+      .digest();
+  }
+  return null;
 }
 
-function signPayload(payloadB64: string, secret: string): string {
-  return createHmac('sha256', secret).update(payloadB64).digest('base64url');
+export function isUserSessionConfigured(): boolean {
+  return getSessionSigningKey() !== null;
+}
+
+function signPayload(payloadB64: string, key: Buffer): string {
+  return createHmac('sha256', key).update(payloadB64).digest('base64url');
 }
 
 function parseCookieValue(cookieHeader: string | null, name: string): string | null {
@@ -25,16 +38,20 @@ function parseCookieValue(cookieHeader: string | null, name: string): string | n
     if (eqIndex === -1) continue;
     const key = part.slice(0, eqIndex).trim();
     if (key === name) {
-      return decodeURIComponent(part.slice(eqIndex + 1).trim());
+      try {
+        return decodeURIComponent(part.slice(eqIndex + 1).trim());
+      } catch {
+        return null;
+      }
     }
   }
   return null;
 }
 
 export function issueUserSession(response: NextResponse, userId: string): void {
-  const secret = getSessionSecret();
-  if (!secret) {
-    throw new Error('Missing USER_SESSION_SECRET server configuration.');
+  const key = getSessionSigningKey();
+  if (!key) {
+    throw new Error('Missing USER_SESSION_SECRET or SUPABASE_SERVICE_ROLE_KEY server configuration.');
   }
 
   const payload: UserSessionPayload = {
@@ -42,7 +59,7 @@ export function issueUserSession(response: NextResponse, userId: string): void {
     exp: Date.now() + SESSION_TTL_SECONDS * 1000,
   };
   const payloadB64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
-  const sig = signPayload(payloadB64, secret);
+  const sig = signPayload(payloadB64, key);
   const token = `${payloadB64}.${sig}`;
 
   response.cookies.set(USER_COOKIE_NAME, token, {
@@ -55,8 +72,8 @@ export function issueUserSession(response: NextResponse, userId: string): void {
 }
 
 export function verifyUserSession(request: Request, expectedUserId: string): boolean {
-  const secret = getSessionSecret();
-  if (!secret || !expectedUserId) {
+  const key = getSessionSigningKey();
+  if (!key || !expectedUserId) {
     return false;
   }
 
@@ -75,7 +92,7 @@ export function verifyUserSession(request: Request, expectedUserId: string): boo
     return false;
   }
 
-  const expectedSig = signPayload(payloadB64, secret);
+  const expectedSig = signPayload(payloadB64, key);
   const providedBuf = Buffer.from(providedSig, 'utf8');
   const expectedBuf = Buffer.from(expectedSig, 'utf8');
 
