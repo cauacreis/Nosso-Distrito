@@ -41,15 +41,15 @@ flowchart LR
 
 | Método | Rota | Auth exigida | Rate limit | Descrição |
 | :--- | :--- | :--- | :--- | :--- |
-| `POST` | `/api/users` | Pública | 10 req / 15 min por IP | Cadastra participante e emite cookie `nd_user_session`. |
+| `POST` | `/api/users` | Pública | 120 req / 10 min por IP | Cadastra participante e emite cookie `nd_user_session`. |
 | `GET` | `/api/users/[id]` | `nd_user_session` (`uid === id`) | — | Retorna o perfil completo do participante autenticado. |
 | `PATCH` | `/api/users/[id]` | `nd_user_session` (`uid === id`) | — | Atualiza perfil e invalida cache de matches do usuário. |
 | `GET` | `/api/match` | `nd_user_session` (`uid === userId`) | — | Retorna matches enriquecidos (cache ou geração IA/fallback). |
-| `POST` | `/api/match` | `nd_user_session` (`uid === userId`) | 20 req / 5 min por IP | Força recálculo de matches (respeita cooldown de 8s). |
+| `POST` | `/api/match` | `nd_user_session` (`uid === userId`) | 180 req / 5 min por IP + 15 req / 5 min por `userId` | Força recálculo de matches (respeita cooldown de 8s). |
 | `POST` | `/api/connections` | `nd_user_session` (`uid === from_user_id`) | — | Registra/atualiza conexão (`initiated`, `useful`, `pending`). |
-| `POST` | `/api/admin/login` | PIN (`ADMIN_PIN`) | 5 req / 15 min por IP | Valida PIN via SHA-256 + `timingSafeEqual` e emite `nd_admin_session`. |
+| `POST` | `/api/admin/login` | PIN (`ADMIN_PIN`) | 10 req / 15 min por IP | Valida PIN via SHA-256 + `timingSafeEqual` e emite `nd_admin_session`. |
 | `DELETE` | `/api/admin/login` | Pública | — | Limpa o cookie `nd_admin_session` (logout). |
-| `GET` | `/api/metrics` | `nd_admin_session` | 60 req / min por IP | Agrega métricas do evento, top tags e relatos recentes. |
+| `GET` | `/api/metrics` | `nd_admin_session` | 120 req / min por IP | Agrega métricas do evento, top tags e relatos recentes. |
 | `POST` | `/api/admin/demo-cleanup` | `nd_admin_session` | 15 req / min por IP | Remove (`clear_demos`) ou restaura (`reseed_demos`) perfis demo. |
 
 ---
@@ -67,7 +67,7 @@ Definido em `supabase/migrations/20261202180000_init_nosso_distrito.sql`:
 ## 5. Autenticação e Autorização
 
 * **Sessão de Participante (`src/lib/user-session.ts`)**:
-  * No `POST /api/users`, o servidor gera um token `base64url(payload).base64url(HMAC-SHA256)` contendo `{ uid, exp }` (validade de 7 dias), assinado com `USER_SESSION_SECRET`, e grava no cookie `nd_user_session` (`HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` em produção).
+  * No `POST /api/users`, o servidor gera um token `base64url(payload).base64url(HMAC-SHA256)` contendo `{ uid, exp }` (validade de 7 dias), assinado com chave SHA-256 derivada de `USER_SESSION_SECRET` (ou, se ausente na Vercel, derivada com separação de domínio a partir de `SUPABASE_SERVICE_ROLE_KEY`), e grava no cookie `nd_user_session` (`HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` em produção).
   * Todas as rotas privadas do participante (`GET/PATCH /api/users/[id]`, `GET/POST /api/match`, `POST /api/connections`) validam assinatura, expiração e correspondência do `uid` com o recurso alvo, retornando `403` em falha.
 * **Sessão Admin (`src/lib/admin-auth.ts`)**:
   * Sem fallback de PIN padrão: se `ADMIN_PIN` estiver ausente, toda autenticação falha fechada.
@@ -95,7 +95,7 @@ Definido em `supabase/migrations/20261202180000_init_nosso_distrito.sql`:
 | `NEXT_PUBLIC_SUPABASE_URL` | Sim | URL do projeto Supabase | Sim (erro 500 ao acessar DB) |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Não | Chave pública Supabase (não usada atualmente no client) | Não |
 | `SUPABASE_SERVICE_ROLE_KEY` | Sim | Chave admin do Supabase (somente servidor) | Sim (erro 500 ao acessar DB) |
-| `USER_SESSION_SECRET` | Sim | Segredo HMAC-SHA256 para cookie `nd_user_session` | Sim (cadastro retorna 500; sessões negadas com 403) |
+| `USER_SESSION_SECRET` | Recomendada | Segredo dedicado HMAC-SHA256 para `nd_user_session` (se ausente, deriva de `SUPABASE_SERVICE_ROLE_KEY`) | Só falha se ambos estiverem ausentes |
 | `ADMIN_PIN` | Sim | PIN de acesso ao painel `/admin-metricas` | Sim (login admin sempre rejeitado com 401) |
 | `ADMIN_SESSION_SECRET` | Não | Segredo dedicado para cookie admin (deriva de `ADMIN_PIN` se vazio) | Não |
 | `GEMINI_API_KEY` | Não* | Chave Google Gemini para matching | Não (usa Groq ou fallback determinístico) |
