@@ -1,14 +1,34 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Pencil, QrCode, RefreshCw, Users } from 'lucide-react';
+import { Pencil, QrCode, RefreshCw, Search, Users } from 'lucide-react';
 import { MATCH_CATEGORIES, type MatchCategoryKey } from '@/config/taxonomy';
 import { BrandHeader } from '@/components/BrandHeader';
 import { MatchCard } from '@/components/MatchCard';
 import { STORAGE_USER_KEY } from '@/components/ProfileForm';
+import { fetchWithTimeout } from '@/lib/fetch-with-timeout';
 import type { ConnectionSummary, EnrichedMatchResponse } from '@/lib/types';
+
+type ActiveTabKey = MatchCategoryKey | 'directory';
+
+const DIRECTORY_TAB_META = {
+  key: 'directory' as const,
+  label: 'Participantes',
+  description: 'Todas as pessoas reais cadastradas no evento para conversar diretamente.',
+  emptyTitle: 'Nenhum outro participante real entrou ainda',
+  emptyHint:
+    'Compartilhe o QR Code do evento ou toque em Atualizar quando novos participantes entrarem.',
+};
+
+function pickInitialTab(payload: EnrichedMatchResponse): ActiveTabKey {
+  if (payload.matches.direct_matches.length > 0) return 'direct_matches';
+  if (payload.matches.facilitators.length > 0) return 'facilitators';
+  if (payload.matches.synergies.length > 0) return 'synergies';
+  if (payload.directory.length > 0) return 'directory';
+  return 'direct_matches';
+}
 
 export function MatchesDashboard() {
   const router = useRouter();
@@ -17,9 +37,41 @@ export function MatchesDashboard() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<MatchCategoryKey>('direct_matches');
+  const [activeTab, setActiveTab] = useState<ActiveTabKey>('direct_matches');
+  const [directoryQuery, setDirectoryQuery] = useState('');
 
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  const requestMatches = useCallback(async (uid: string, force: boolean) => {
+    const res = force
+      ? await fetchWithTimeout(
+          '/api/match',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ userId: uid, force: true }),
+          },
+          18_000
+        )
+      : await fetchWithTimeout(
+          `/api/match?userId=${encodeURIComponent(uid)}`,
+          { cache: 'no-store' },
+          18_000
+        );
+
+    if (res.status === 404 || res.status === 401 || res.status === 403) {
+      window.localStorage.removeItem(STORAGE_USER_KEY);
+      router.replace('/');
+      return null;
+    }
+
+    if (!res.ok) {
+      const errPayload = (await res.json().catch(() => ({}))) as { error?: string };
+      throw new Error(errPayload.error || 'Erro ao buscar conexões');
+    }
+
+    return (await res.json()) as EnrichedMatchResponse;
+  }, [router]);
 
   const loadMatches = useCallback(
     async (uid: string, force = false) => {
@@ -31,46 +83,25 @@ export function MatchesDashboard() {
       setError(null);
 
       try {
-        const res = force
-          ? await fetch('/api/match', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ userId: uid, force: true }),
-            })
-          : await fetch(`/api/match?userId=${encodeURIComponent(uid)}`, {
-              cache: 'no-store',
-            });
-
-        if (res.status === 404 || res.status === 401 || res.status === 403) {
-          window.localStorage.removeItem(STORAGE_USER_KEY);
-          router.replace('/');
-          return;
-        }
-
-        if (!res.ok) {
-          const errPayload = (await res.json().catch(() => ({}))) as { error?: string };
-          throw new Error(errPayload.error || 'Erro ao buscar conexões');
-        }
-
-        const payload = (await res.json()) as EnrichedMatchResponse;
+        const payload = await requestMatches(uid, force);
+        if (!payload) return;
         setData(payload);
 
-        // If default tab is empty, switch to the first non-empty tab automatically on initial load
-        if (!force && payload.matches.direct_matches.length === 0) {
-          if (payload.matches.facilitators.length > 0) {
-            setActiveTab('facilitators');
-          } else if (payload.matches.synergies.length > 0) {
-            setActiveTab('synergies');
-          }
+        if (!force) {
+          setActiveTab(pickInitialTab(payload));
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Não foi possível carregar suas conexões');
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          setError('A busca demorou mais que o esperado. Toque em Tentar novamente.');
+        } else {
+          setError(err instanceof Error ? err.message : 'Não foi possível carregar suas conexões');
+        }
       } finally {
         setLoading(false);
         setRefreshing(false);
       }
     },
-    [router]
+    [requestMatches]
   );
 
   useEffect(() => {
@@ -83,40 +114,20 @@ export function MatchesDashboard() {
 
     async function boot() {
       try {
-        const res = await fetch(`/api/match?userId=${encodeURIComponent(savedId as string)}`, {
-          cache: 'no-store',
-        });
-
-        if (cancelled) return;
-
-        if (res.status === 404 || res.status === 401 || res.status === 403) {
-          window.localStorage.removeItem(STORAGE_USER_KEY);
-          router.replace('/');
-          return;
-        }
-
-        if (!res.ok) {
-          const errPayload = (await res.json().catch(() => ({}))) as { error?: string };
-          throw new Error(errPayload.error || 'Erro ao buscar conexões');
-        }
-
-        const payload = (await res.json()) as EnrichedMatchResponse;
-        if (cancelled) return;
+        const payload = await requestMatches(savedId as string, false);
+        if (cancelled || !payload) return;
 
         setUserId(savedId);
         setData(payload);
-
-        if (payload.matches.direct_matches.length === 0) {
-          if (payload.matches.facilitators.length > 0) {
-            setActiveTab('facilitators');
-          } else if (payload.matches.synergies.length > 0) {
-            setActiveTab('synergies');
-          }
-        }
+        setActiveTab(pickInitialTab(payload));
       } catch (err) {
         if (!cancelled) {
           setUserId(savedId);
-          setError(err instanceof Error ? err.message : 'Não foi possível carregar suas conexões');
+          if (err instanceof DOMException && err.name === 'AbortError') {
+            setError('A busca demorou mais que o esperado. Toque em Tentar novamente.');
+          } else {
+            setError(err instanceof Error ? err.message : 'Não foi possível carregar suas conexões');
+          }
         }
       } finally {
         if (!cancelled) {
@@ -129,12 +140,14 @@ export function MatchesDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [router]);
+  }, [requestMatches, router]);
 
   function handleConnectionSaved(toUserId: string, connection: ConnectionSummary) {
     setData((prev) => {
       if (!prev) return prev;
-      const updateBucket = (bucket: EnrichedMatchResponse['matches']['direct_matches']) =>
+      const updateBucket = <T extends { user_id: string; existing_connection: ConnectionSummary | null }>(
+        bucket: T[]
+      ): T[] =>
         bucket.map((entry) =>
           entry.user_id === toUserId ? { ...entry, existing_connection: connection } : entry
         );
@@ -146,12 +159,18 @@ export function MatchesDashboard() {
           facilitators: updateBucket(prev.matches.facilitators),
           synergies: updateBucket(prev.matches.synergies),
         },
+        directory: updateBucket(prev.directory),
       };
     });
   }
 
+  const allTabKeys: ActiveTabKey[] = useMemo(
+    () => [...MATCH_CATEGORIES.map((c) => c.key), 'directory'],
+    []
+  );
+
   function handleTabKeyDown(event: React.KeyboardEvent<HTMLButtonElement>, currentIndex: number) {
-    const count = MATCH_CATEGORIES.length;
+    const count = allTabKeys.length;
     let nextIndex: number | null = null;
 
     if (event.key === 'ArrowRight') nextIndex = (currentIndex + 1) % count;
@@ -162,12 +181,31 @@ export function MatchesDashboard() {
     if (nextIndex === null) return;
     event.preventDefault();
 
-    const nextKey = MATCH_CATEGORIES[nextIndex].key;
+    const nextKey = allTabKeys[nextIndex];
     setActiveTab(nextKey);
     const targetBtn = tabRefs.current[nextIndex];
     targetBtn?.focus();
     targetBtn?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
+
+  const filteredDirectory = useMemo(() => {
+    const entries = data?.directory ?? [];
+    const q = directoryQuery.trim().toLowerCase();
+    if (!q) return entries;
+    return entries.filter((entry) => {
+      const u = entry.user;
+      const haystack = [
+        u.name,
+        u.organization,
+        u.context,
+        ...u.seeking_tags,
+        ...u.offering_tags,
+      ]
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [data?.directory, directoryQuery]);
 
   const headerActions = (
     <>
@@ -228,10 +266,6 @@ export function MatchesDashboard() {
       </div>
     );
   }
-
-  const activeCategoryMeta =
-    MATCH_CATEGORIES.find((c) => c.key === activeTab) ?? MATCH_CATEGORIES[0];
-  const activeItems = data?.matches[activeTab] ?? [];
 
   return (
     <div className="min-h-screen flex flex-col bg-[#f7f4ee]">
@@ -305,9 +339,35 @@ export function MatchesDashboard() {
                   </button>
                 );
               })}
+
+              <button
+                ref={(el) => {
+                  tabRefs.current[MATCH_CATEGORIES.length] = el;
+                }}
+                type="button"
+                role="tab"
+                id="tab-directory"
+                aria-selected={activeTab === 'directory'}
+                tabIndex={activeTab === 'directory' ? 0 : -1}
+                onClick={(e) => {
+                  setActiveTab('directory');
+                  e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+                }}
+                onKeyDown={(e) => handleTabKeyDown(e, MATCH_CATEGORIES.length)}
+                className="tab-button"
+              >
+                <span>{DIRECTORY_TAB_META.label}</span>
+                <span
+                  className={`font-mono text-xs tabular-nums ${
+                    activeTab === 'directory' ? 'text-[#0f6b4b]' : 'text-[#7b7266]'
+                  }`}
+                >
+                  {data.directory.length}
+                </span>
+              </button>
             </div>
 
-            {/* Tab panels */}
+            {/* Category Tab panels */}
             {MATCH_CATEGORIES.map((category) => {
               const isSelected = activeTab === category.key;
               const items = data.matches[category.key];
@@ -323,13 +383,11 @@ export function MatchesDashboard() {
                 >
                   {isSelected ? (
                     <>
-                      <p className="mb-4 text-sm text-[#5e554a]">
-                        {activeCategoryMeta.description}
-                      </p>
+                      <p className="mb-4 text-sm text-[#5e554a]">{category.description}</p>
 
-                      {activeItems.length > 0 ? (
+                      {items.length > 0 ? (
                         <div className="space-y-4">
-                          {activeItems.map((item) => (
+                          {items.map((item) => (
                             <MatchCard
                               key={item.user_id}
                               item={item}
@@ -343,11 +401,9 @@ export function MatchesDashboard() {
                       ) : (
                         <div className="rounded-2xl border border-[rgba(31,27,22,0.12)] bg-[#fdfbf7] p-6 text-center">
                           <p className="text-base font-medium text-[#1f1b16]">
-                            {activeCategoryMeta.emptyTitle}
+                            {category.emptyTitle}
                           </p>
-                          <p className="mt-1.5 text-sm text-[#5e554a]">
-                            {activeCategoryMeta.emptyHint}
-                          </p>
+                          <p className="mt-1.5 text-sm text-[#5e554a]">{category.emptyHint}</p>
                           <button
                             type="button"
                             disabled={refreshing || !userId}
@@ -364,6 +420,87 @@ export function MatchesDashboard() {
                 </section>
               );
             })}
+
+            {/* Live Directory Tab panel */}
+            <section
+              role="tabpanel"
+              id="panel-directory"
+              aria-labelledby="tab-directory"
+              hidden={activeTab !== 'directory'}
+              tabIndex={activeTab === 'directory' && data.directory.length === 0 ? 0 : undefined}
+            >
+              {activeTab === 'directory' ? (
+                <>
+                  <p className="mb-4 text-sm text-[#5e554a]">
+                    {DIRECTORY_TAB_META.description}
+                  </p>
+
+                  {data.directory.length > 3 ? (
+                    <div className="relative mb-4">
+                      <Search
+                        className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#7b7266]"
+                        strokeWidth={1.5}
+                        aria-hidden="true"
+                      />
+                      <input
+                        type="search"
+                        value={directoryQuery}
+                        onChange={(e) => setDirectoryQuery(e.target.value)}
+                        placeholder="Filtrar por nome, instituição, tag ou contexto..."
+                        aria-label="Filtrar participantes"
+                        className="field-input pl-10"
+                      />
+                    </div>
+                  ) : null}
+
+                  {filteredDirectory.length > 0 ? (
+                    <div className="space-y-4">
+                      {filteredDirectory.map((entry) => (
+                        <MatchCard
+                          key={entry.user_id}
+                          item={entry}
+                          category="synergies"
+                          currentUserId={data.currentUser.id}
+                          currentUserName={data.currentUser.name}
+                          onConnectionSaved={handleConnectionSaved}
+                        />
+                      ))}
+                    </div>
+                  ) : data.directory.length > 0 ? (
+                    <div className="rounded-2xl border border-[rgba(31,27,22,0.12)] bg-[#fdfbf7] p-6 text-center">
+                      <p className="text-sm font-medium text-[#1f1b16]">
+                        Nenhum participante encontrado para &ldquo;{directoryQuery}&rdquo;.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setDirectoryQuery('')}
+                        className="btn-interactive mt-3 inline-flex min-h-[40px] items-center rounded-lg border border-[rgba(31,27,22,0.16)] bg-[#f7f4ee] px-4 text-xs font-medium text-[#1f1b16]"
+                      >
+                        Limpar filtro
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="rounded-2xl border border-[rgba(31,27,22,0.12)] bg-[#fdfbf7] p-6 text-center">
+                      <p className="text-base font-medium text-[#1f1b16]">
+                        {DIRECTORY_TAB_META.emptyTitle}
+                      </p>
+                      <p className="mt-1.5 text-sm text-[#5e554a]">
+                        {DIRECTORY_TAB_META.emptyHint}
+                      </p>
+                      <button
+                        type="button"
+                        disabled={refreshing || !userId}
+                        onClick={() => userId && void loadMatches(userId, true)}
+                        className="btn-interactive mt-4 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#0f6b4b] px-5 text-sm font-medium text-white hover:bg-[#0c573d]"
+                      >
+                        <RefreshCw className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+                        <span>Atualizar lista</span>
+                      </button>
+                    </div>
+                  )}
+                </>
+              ) : null}
+            </section>
           </>
         ) : (
           <div className="rounded-2xl border border-[rgba(31,27,22,0.12)] bg-[#fdfbf7] p-6">

@@ -66,6 +66,12 @@ export interface EnrichedMatchItem {
   existing_connection: ConnectionSummary | null;
 }
 
+export interface DirectoryEntry {
+  user_id: string;
+  user: PublicUserCard;
+  existing_connection: ConnectionSummary | null;
+}
+
 export interface EnrichedMatchResponse {
   currentUser: UserProfile;
   matches: {
@@ -73,6 +79,7 @@ export interface EnrichedMatchResponse {
     facilitators: EnrichedMatchItem[];
     synergies: EnrichedMatchItem[];
   };
+  directory: DirectoryEntry[];
   poolStats: {
     totalParticipants: number;
     realParticipants: number;

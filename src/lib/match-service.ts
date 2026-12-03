@@ -3,6 +3,7 @@ import { getSupabaseAdmin } from '@/lib/supabase-admin';
 import { generateEcosystemMatches } from '@/lib/ai-matcher';
 import type {
   ConnectionSummary,
+  DirectoryEntry,
   EnrichedMatchItem,
   EnrichedMatchResponse,
   MatchItem,
@@ -15,8 +16,9 @@ export const PUBLIC_USER_SELECT =
   'id, name, organization, contact_info, contact_type, seeking_tags, seeking_note, seeking, offering_tags, offering_note, offering, context, open_to_meetup, is_demo, created_at, updated_at';
 
 const CACHE_TTL_MS = 15 * 60 * 1000;
-const FORCE_COOLDOWN_MS = 8 * 1000;
-const MIN_POOL_RECOMPUTE_INTERVAL_MS = 3 * 60 * 1000;
+const FORCE_COOLDOWN_MS = 4 * 1000;
+const MIN_POOL_RECOMPUTE_INTERVAL_MS = 30 * 1000;
+const REAL_POOL_SMALL_THRESHOLD = 25;
 const MAX_POOL_FETCH = 400;
 const MAX_LLM_CANDIDATES = 60;
 
@@ -71,7 +73,7 @@ function selectCandidatesForAi(currentUser: UserProfile, pool: UserProfile[]): U
   const offeringSet = new Set(currentUser.offering_tags);
 
   const scored = pool.map((candidate) => {
-    let score = candidate.open_to_meetup ? 1 : 0;
+    let score = (candidate.is_demo ? 0 : 10) + (candidate.open_to_meetup ? 1 : 0);
     for (const tag of candidate.offering_tags) {
       if (seekingSet.has(tag)) score += 3;
     }
@@ -151,10 +153,19 @@ export async function resolveMatchesForUser(
 
   const updatedMs = userRow.matches_updated_at ? new Date(userRow.matches_updated_at).getTime() : 0;
   const ageMs = Date.now() - updatedMs;
+  const latestRealActivityMs = realOthers.reduce((maxMs, u) => {
+    const createdMs = Date.parse(u.created_at) || 0;
+    const uUpdatedMs = Date.parse(u.updated_at || u.created_at) || 0;
+    return Math.max(maxMs, createdMs, uUpdatedMs);
+  }, 0);
+  const hasNewerRealParticipant = latestRealActivityMs > updatedMs;
   const poolDelta = Math.abs(pool.length - userRow.matches_pool_count);
-  const poolGrowthThreshold = Math.max(5, Math.ceil(userRow.matches_pool_count * 0.1));
+  const poolGrowthThreshold = Math.max(3, Math.ceil(userRow.matches_pool_count * 0.1));
   const poolSignificantlyChanged =
-    poolDelta >= poolGrowthThreshold && ageMs >= MIN_POOL_RECOMPUTE_INTERVAL_MS;
+    realOthers.length < REAL_POOL_SMALL_THRESHOLD
+      ? (pool.length !== userRow.matches_pool_count || hasNewerRealParticipant) && ageMs >= 3_000
+      : (poolDelta >= poolGrowthThreshold || hasNewerRealParticipant) &&
+        ageMs >= MIN_POOL_RECOMPUTE_INTERVAL_MS;
   const cachedMatches = userRow.cached_matches;
 
   let matchResult: MatchResult;
@@ -220,6 +231,12 @@ export async function resolveMatchesForUser(
     provider: providerLabel,
   });
 
+  const directory: DirectoryEntry[] = realOthers.map((u) => ({
+    user_id: u.id,
+    user: toPublicCard(u),
+    existing_connection: connByTarget.get(u.id) ?? null,
+  }));
+
   const realCountTotal = realTotalCount ?? realOthers.length + (userRow.is_demo ? 0 : 1);
 
   return {
@@ -232,6 +249,7 @@ export async function resolveMatchesForUser(
         facilitators: enrichBucket(matchResult.facilitators),
         synergies: enrichBucket(matchResult.synergies),
       },
+      directory,
       poolStats: {
         totalParticipants: usingDemoFallback ? pool.length + 1 : realCountTotal,
         realParticipants: realCountTotal,
