@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowLeft, ArrowRight, KeyRound, QrCode } from 'lucide-react';
 import { BrandHeader } from '@/components/BrandHeader';
+import { ContactFieldHint } from '@/components/ContactFieldHint';
 import { STORAGE_USER_KEY } from '@/components/ProfileForm';
 import { fetchWithTimeout } from '@/lib/fetch-with-timeout';
 
@@ -260,11 +261,13 @@ export function DeviceLoginView() {
                     autoCorrect="off"
                     autoCapitalize="none"
                     spellCheck={false}
+                    aria-describedby="login-contact-hint"
                     value={contactInfo}
                     onChange={(e) => setContactInfo(e.target.value)}
-                    placeholder="62 99999-9999 ou linkedin.com/in/voce"
+                    placeholder="Ex: 62 99999-9999 ou linkedin.com/in/voce"
                     className="field-input mt-1.5"
                   />
+                  <ContactFieldHint value={contactInfo} hintId="login-contact-hint" />
                 </div>
 
                 <div>
