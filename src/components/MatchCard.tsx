@@ -10,17 +10,10 @@ import {
 } from 'lucide-react';
 import type { MatchCategoryKey } from '@/config/taxonomy';
 import { buildContactHref } from '@/lib/contact';
-import type { ConnectionStatus, ConnectionSummary, PublicUserCard } from '@/lib/types';
-
-export interface MatchCardItem {
-  user_id: string;
-  reason?: string;
-  user: PublicUserCard;
-  existing_connection: ConnectionSummary | null;
-}
+import type { ConnectionStatus, ConnectionSummary, EnrichedMatchItem } from '@/lib/types';
 
 interface MatchCardProps {
-  item: MatchCardItem;
+  item: EnrichedMatchItem;
   category: MatchCategoryKey;
   currentUserId: string;
   currentUserName: string;
@@ -134,14 +127,12 @@ export function MatchCard({
         ) : null}
       </div>
 
-      {/* Reason or seeking summary callout */}
-      {reason || user.seeking_tags.length > 0 ? (
-        <div className="mt-3.5 border-l-[3px] border-[#0f6b4b] pl-3">
-          <p className="text-[14.5px] font-medium leading-relaxed text-[#1f1b16]">
-            {reason || `Busca hoje: ${user.seeking_tags.join(', ')}`}
-          </p>
-        </div>
-      ) : null}
+      {/* Reason callout */}
+      <div className="mt-3.5 border-l-[3px] border-[#0f6b4b] pl-3">
+        <p className="text-[14.5px] font-medium leading-relaxed text-[#1f1b16]">
+          {reason}
+        </p>
+      </div>
 
       {/* Role tags + 2-line context */}
       {user.offering_tags.length > 0 ? (

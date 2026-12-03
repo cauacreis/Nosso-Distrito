@@ -66,10 +66,20 @@ export interface EnrichedMatchItem {
   existing_connection: ConnectionSummary | null;
 }
 
+export interface DirectoryUserCard {
+  id: string;
+  name: string;
+  organization: string;
+  seeking_tags: string[];
+  offering_tags: string[];
+  context: string;
+  open_to_meetup: boolean;
+  is_demo: boolean;
+}
+
 export interface DirectoryEntry {
   user_id: string;
-  user: PublicUserCard;
-  existing_connection: ConnectionSummary | null;
+  user: DirectoryUserCard;
 }
 
 export interface EnrichedMatchResponse {
