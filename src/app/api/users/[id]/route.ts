@@ -1,10 +1,10 @@
 import { NextResponse, connection } from 'next/server';
 import { metric } from '@vercel/functions';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
-import { PUBLIC_USER_SELECT } from '@/lib/match-service';
+import { invalidateRealUsersMatchCache, PUBLIC_USER_SELECT } from '@/lib/match-service';
 import { checkRateLimit, rateLimitExceededResponse } from '@/lib/rate-limit';
 import { parseJsonBodyWithLimit, verifySameOrigin } from '@/lib/request-security';
-import { verifyUserSession } from '@/lib/user-session';
+import { clearUserSession, verifyUserSession } from '@/lib/user-session';
 import { UUID_REGEX, validateProfilePayload } from '@/lib/validation';
 
 interface RouteContext {
@@ -141,5 +141,71 @@ export async function PATCH(request: Request, context: RouteContext) {
   } catch {
     metric('nosso_distrito.user_updated', 1, { outcome: 'error' });
     return NextResponse.json({ error: 'Não foi possível atualizar seu perfil' }, { status: 500 });
+  }
+}
+
+export async function DELETE(request: Request, context: RouteContext) {
+  const originErr = verifySameOrigin(request);
+  if (originErr) {
+    return originErr;
+  }
+
+  const ipRl = await checkRateLimit(request, {
+    keyPrefix: 'users-delete-ip',
+    limit: 300,
+    windowSeconds: 10 * 60,
+  });
+  if (!ipRl.allowed) {
+    return rateLimitExceededResponse(ipRl.retryAfterSeconds);
+  }
+
+  const { id } = await context.params;
+  if (!UUID_REGEX.test(id)) {
+    return NextResponse.json({ error: 'Identificador inválido' }, { status: 400 });
+  }
+
+  if (!verifyUserSession(request, id)) {
+    return NextResponse.json({ error: 'Sessão inválida ou expirada' }, { status: 403 });
+  }
+
+  const userRl = await checkRateLimit(request, {
+    keyPrefix: 'users-delete-user',
+    limit: 10,
+    windowSeconds: 10 * 60,
+    identifier: id,
+  });
+  if (!userRl.allowed) {
+    return rateLimitExceededResponse(userRl.retryAfterSeconds);
+  }
+
+  try {
+    const supabase = getSupabaseAdmin();
+    const { data, error } = await supabase
+      .from('users')
+      .delete()
+      .eq('id', id)
+      .select('id')
+      .maybeSingle();
+
+    if (error) {
+      return NextResponse.json({ error: 'Não foi possível excluir seu perfil' }, { status: 500 });
+    }
+
+    if (!data) {
+      const notFoundRes = NextResponse.json({ error: 'Perfil não encontrado' }, { status: 404 });
+      clearUserSession(notFoundRes);
+      return notFoundRes;
+    }
+
+    await invalidateRealUsersMatchCache();
+
+    const response = NextResponse.json(
+      { ok: true, id: data.id },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
+    clearUserSession(response);
+    return response;
+  } catch {
+    return NextResponse.json({ error: 'Não foi possível excluir seu perfil' }, { status: 500 });
   }
 }
