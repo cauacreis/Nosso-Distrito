@@ -98,14 +98,14 @@ Analise o PERFIL ALVO e cruze com a LISTA DE PARTICIPANTES.
 Retorne EXCLUSIVAMENTE um JSON válido (sem blocos de código markdown) contendo até 3 recomendações para cada uma das 3 categorias abaixo (se não houver bons matches para uma categoria, retorne array vazio):
 
 1. "direct_matches": Pessoas cuja oferta ("offering" e "context") atende diretamente à busca ("seeking") do Perfil Alvo, ou que buscam exatamente o que o Perfil Alvo oferece (ex: projeto <-> talento/habilidade, projeto <-> capital/investidor, empresa <-> cliente/piloto).
-2. "facilitators": Pessoas que não oferecem diretamente o que o Perfil Alvo busca, mas ocupam posições estratégicas (fomento, governo, líderes institucionais, líderes corporativos, hubs, mentoria) capazes de abrir portas, orientar ou colocar o Perfil Alvo em posição mais favorável.
-3. "synergies": Pessoas com projetos similares, mesma vertical de atuação ou desafios complementares para parcerias laterais e troca de experiência no ecossistema goiano.
+2. "facilitators": Caminhos estratégicos alternativos (bifurcação) para pessoas que não oferecem diretamente o que o Perfil Alvo busca, mas colocam o Perfil Alvo em posição mais favorável: fomento, governo, líderes institucionais, líderes corporativos, hubs, mentores (ex: para quem busca investimento e não tem investidor alinhado, sugerir fomento/editais/mentores de captação; para investidor sem startup pronta alinhada, sugerir líderes/pesquisadores que originam futuros projetos).
+3. "synergies": Pares laterais estratégicos para troca e parceria: projetos em vertical próxima (ex: outras startups que já estruturaram captação/pilotos), outros investidores para co-investimento e troca de tese, ou talentos/pesquisadores promissores para acompanhar futuros negócios no ecossistema goiano.
 
 Regras:
 - Use SOMENTE valores de "user_id" presentes exatamente na LISTA DE PARTICIPANTES abaixo.
 - Nunca repita a mesma pessoa (user_id) em duas categorias diferentes.
 - Priorize participantes reais ("is_demo": false) sempre que houver candidatos compatíveis; use perfis de exemplo ("is_demo": true) apenas para preencher lacunas se não houver participantes reais suficientes.
-- Priorize conexões onde AMBOS ganham.
+- Priorize conexões onde AMBOS ganham; quando sugerir rota alternativa (bifurcação), deixe explícito no "reason" como essa ponte coloca a pessoa em posição melhor hoje.
 - Escreva o campo "reason" em português natural, direto e prático (máximo 25 palavras), explicando o motivo concreto da conversa hoje no evento.
 
 Formato de saída JSON esperado:
@@ -279,8 +279,8 @@ async function callGroqSlot(slot: ProviderSlot, prompt: string): Promise<unknown
 }
 
 const DIRECT_COMPLEMENT_MAP: Record<string, string[]> = {
-  'Investimento / Capital': ['Investidor / Capital', 'Líder Corporativo', 'Líder Institucional'],
-  'Projetos para investir': ['Empreendedor / Projeto', 'Dev / IA / Tecnologia'],
+  'Investimento / Capital': ['Investidor / Capital', 'Líder Corporativo'],
+  'Projetos para investir': ['Empreendedor / Projeto'],
   'Talento / Colaborador': ['Dev / IA / Tecnologia', 'Talento / Especialista', 'Pesquisador / Academia'],
   'Entrar em projeto': ['Empreendedor / Projeto', 'Líder Corporativo'],
   'Parceria institucional': ['Líder Institucional', 'Pesquisador / Academia'],
@@ -345,17 +345,23 @@ export function computeFallbackMatches(
 ): MatchResult {
   const myTokens = tokenizeText(`${currentUser.seeking} ${currentUser.offering} ${currentUser.context}`);
   const assigned = new Set<string>([currentUser.id]);
+  const isCapitalSeeker =
+    currentUser.seeking_tags.includes('Investimento / Capital') ||
+    currentUser.seeking_tags.includes('Mentoria / Fomento');
+  const isInvestorProfile =
+    currentUser.seeking_tags.includes('Projetos para investir') ||
+    currentUser.offering_tags.includes('Investidor / Capital');
 
   const directCandidates = otherUsers
     .map((candidate) => {
-      let baseScore = 0;
+      let tagComplementScore = 0;
       let matchedNeed = '';
 
       for (const seekTag of currentUser.seeking_tags) {
         const wantedOffers = DIRECT_COMPLEMENT_MAP[seekTag] || [];
         for (const offerTag of candidate.offering_tags) {
           if (wantedOffers.includes(offerTag)) {
-            baseScore += 4;
+            tagComplementScore += 4;
             if (!matchedNeed) matchedNeed = seekTag.toLowerCase();
           }
         }
@@ -365,13 +371,14 @@ export function computeFallbackMatches(
         const wantedByCandidate = DIRECT_COMPLEMENT_MAP[candSeek] || [];
         for (const myOffer of currentUser.offering_tags) {
           if (wantedByCandidate.includes(myOffer)) {
-            baseScore += 3;
+            tagComplementScore += 3;
           }
         }
       }
 
       const candTokens = tokenizeText(`${candidate.offering} ${candidate.context}`);
-      baseScore += Math.min(3, countSharedTokens(myTokens, candTokens));
+      const tokenHits = Math.min(3, countSharedTokens(myTokens, candTokens));
+      const baseScore = tagComplementScore + tokenHits;
 
       const sortScore =
         baseScore + (candidate.is_demo ? 0 : 4) + (candidate.open_to_meetup ? 0.5 : 0);
@@ -381,9 +388,15 @@ export function computeFallbackMatches(
         ? `Atua como ${roleLabel} e conversa diretamente com sua busca por ${matchedNeed} no evento.`
         : `Perfil complementar entre o que você busca e o que ${candidate.name.split(' ')[0]} oferece hoje.`;
 
-      return { user: candidate, baseScore, sortScore, reason: sanitizeReason(reason) };
+      return {
+        user: candidate,
+        tagComplementScore,
+        tokenHits,
+        sortScore,
+        reason: sanitizeReason(reason),
+      };
     })
-    .filter((entry) => entry.baseScore >= 3 || (!entry.user.is_demo && entry.baseScore >= 1))
+    .filter((entry) => entry.tagComplementScore >= 3 || entry.tokenHits >= 3)
     .sort((a, b) => b.sortScore - a.sortScore);
 
   const direct_matches: MatchItem[] = [];
@@ -406,12 +419,36 @@ export function computeFallbackMatches(
         }
       }
 
+      const isFomentoOrMentor =
+        candidate.offering_tags.includes('Líder Institucional') ||
+        candidate.offering_tags.includes('Mentor / Conselheiro');
+      const isCoInvestorOnly =
+        isInvestorProfile &&
+        candidate.offering_tags.includes('Investidor / Capital') &&
+        !isFomentoOrMentor;
+      if (isCoInvestorOnly) {
+        return { user: candidate, baseScore: 0, sortScore: 0, reason: '' };
+      }
+      const isFutureProjectOriginator =
+        candidate.offering_tags.includes('Pesquisador / Academia') ||
+        candidate.offering_tags.includes('Dev / IA / Tecnologia') ||
+        candidate.offering_tags.includes('Líder Institucional');
+
+      let reason: string;
+      if (isCapitalSeeker && isFomentoOrMentor) {
+        baseScore += 2;
+        reason = `Rota alternativa via ${roleHit || 'fomento/mentoria'}: pode indicar editais, fomento público e preparação para captação.`;
+      } else if (isInvestorProfile && isFutureProjectOriginator) {
+        baseScore = Math.max(baseScore, 3) + 1;
+        reason = `${roleHit || 'Atuação técnica/acadêmica'} em contato com talentos e pesquisas que podem gerar futuros projetos (deal flow).`;
+      } else if (roleHit) {
+        reason = `Como ${roleHit}, pode abrir portas estratégicas e orientar próximos passos no ecossistema de Goiás.`;
+      } else {
+        reason = `Posição estratégica na rede do Hub Goiás para destravar conexões e parcerias.`;
+      }
+
       const sortScore =
         baseScore + (candidate.is_demo ? 0 : 4) + (candidate.open_to_meetup ? 0.5 : 0);
-
-      const reason = roleHit
-        ? `Como ${roleHit}, pode abrir portas estratégicas e orientar próximos passos no ecossistema de Goiás.`
-        : `Posição estratégica na rede do Hub Goiás para destravar conexões e parcerias.`;
 
       return { user: candidate, baseScore, sortScore, reason: sanitizeReason(reason) };
     })
@@ -435,17 +472,41 @@ export function computeFallbackMatches(
         candidate.seeking_tags.filter((t) => currentUser.seeking_tags.includes(t)).length;
       const candTokens = tokenizeText(`${candidate.seeking} ${candidate.offering} ${candidate.context}`);
       const tokenOverlap = countSharedTokens(myTokens, candTokens);
+
+      const candIsInvestor =
+        candidate.offering_tags.includes('Investidor / Capital') ||
+        candidate.seeking_tags.includes('Projetos para investir');
+      const candIsBuilderTalent =
+        candidate.offering_tags.includes('Dev / IA / Tecnologia') ||
+        candidate.offering_tags.includes('Pesquisador / Academia') ||
+        candidate.offering_tags.includes('Talento / Especialista');
+      const candIsFounder = candidate.offering_tags.includes('Empreendedor / Projeto');
+
+      const orgText = candidate.organization ? ` (${candidate.organization})` : '';
+      let lateralBonus = 0;
+      let reason: string;
+
+      if (isInvestorProfile && candIsInvestor) {
+        lateralBonus = 4;
+        reason = `Outro investidor no evento${orgText} para co-investimento, troca de tese e indicação de projetos.`;
+      } else if (isInvestorProfile && candIsBuilderTalent) {
+        lateralBonus = 3;
+        reason = `Talento técnico${orgText} que pode originar novos projetos promissores para acompanhar de perto.`;
+      } else if (isCapitalSeeker && candIsFounder) {
+        lateralBonus = 2;
+        reason = `Outro fundador no evento${orgText} para trocar experiências de captação, editais e parcerias.`;
+      } else if (sharedTags > 0) {
+        reason = `Compartilha desafios parecidos no evento${orgText}, bom papo para trocar experiências e parcerias.`;
+      } else {
+        reason = `Frente complementar no Hub Goiás${orgText} para explorar sinergias e colaborações.`;
+      }
+
       const score =
         sharedTags * 2 +
         tokenOverlap +
+        lateralBonus +
         (candidate.is_demo ? 0 : 6) +
         (candidate.open_to_meetup ? 0.5 : 0);
-
-      const orgText = candidate.organization ? ` (${candidate.organization})` : '';
-      const reason =
-        sharedTags > 0
-          ? `Compartilha desafios parecidos no evento${orgText}, bom papo para trocar experiências e parcerias.`
-          : `Frente complementar no Hub Goiás${orgText} para explorar sinergias e colaborações.`;
 
       return { user: candidate, score, reason: sanitizeReason(reason) };
     })

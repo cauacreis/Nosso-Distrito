@@ -40,7 +40,7 @@ body {
 }
 
 /* Canonical accessible visually-hidden pattern (keeps input in accessibility tree) */
-.visually-hidden:where(:not(:focus-within, :active)) {
+.visually-hidden {
   position: absolute !important;
   clip-path: inset(50%) !important;
   overflow: hidden !important;
