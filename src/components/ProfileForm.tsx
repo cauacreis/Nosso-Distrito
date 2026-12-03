@@ -49,6 +49,7 @@ export function ProfileForm() {
   const offeringGroupRef = useRef<HTMLFieldSetElement>(null);
   const contextRef = useRef<HTMLTextAreaElement>(null);
   const navTimerRef = useRef<number | null>(null);
+  const submittedRef = useRef(false);
 
   useEffect(() => {
     return () => {
@@ -59,6 +60,7 @@ export function ProfileForm() {
   }, []);
 
   useEffect(() => {
+    if (submittedRef.current) return;
     let cancelled = false;
 
     async function checkSavedProfile() {
@@ -181,6 +183,7 @@ export function ProfileForm() {
   }
 
   function handleResetDeviceProfile() {
+    submittedRef.current = false;
     window.localStorage.removeItem(STORAGE_USER_KEY);
     setEditingUserId(null);
     setName('');
@@ -266,7 +269,7 @@ export function ProfileForm() {
             open_to_meetup: openToMeetup,
           }),
         },
-        15_000
+        10_000
       );
 
       const payload = (await res.json().catch(() => ({}))) as {
@@ -284,20 +287,20 @@ export function ProfileForm() {
         return;
       }
 
+      submittedRef.current = true;
       window.localStorage.setItem(STORAGE_USER_KEY, payload.user.id);
       router.push('/matches');
 
-      // Fallback in case client-side transition takes too long on flaky event networks
+      // If ProfileForm is still mounted after 1.2s (even if URL already changed mid-transition),
+      // unlock UI and fall back to direct navigation so the button never spins forever.
       if (navTimerRef.current !== null) {
         window.clearTimeout(navTimerRef.current);
       }
       navTimerRef.current = window.setTimeout(() => {
-        if (window.location.pathname !== '/matches') {
-          setSavedRedirectPending(true);
-          setIsSubmitting(false);
-          router.replace('/matches');
-        }
-      }, 2500);
+        setSavedRedirectPending(true);
+        setIsSubmitting(false);
+        window.location.assign(new URL('/matches', window.location.origin).toString());
+      }, 1200);
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
         setSubmitError('O servidor demorou para responder. Tente novamente em instantes.');
@@ -356,29 +359,6 @@ export function ProfileForm() {
         </div>
 
         <form onSubmit={handleSubmit} noValidate className="space-y-6">
-          {/* Polite live error region for screen readers & general submission feedback */}
-          <div aria-live="polite" className="min-h-0">
-            {submitError ? (
-              <div
-                role="alert"
-                className="rounded-xl border border-[#c81e1e]/30 bg-[#fdf2f2] px-4 py-3 text-sm font-medium text-[#991b1b]"
-              >
-                {submitError}
-              </div>
-            ) : savedRedirectPending ? (
-              <div
-                role="status"
-                className="rounded-xl border border-[#0f6b4b]/30 bg-[#e6f2ed] px-4 py-3 text-sm font-medium text-[#0f6b4b]"
-              >
-                Perfil salvo! Se a página não abrir automaticamente,{' '}
-                <Link href="/matches" className="underline">
-                  toque aqui para ver suas conexões
-                </Link>
-                .
-              </div>
-            ) : null}
-          </div>
-
           {/* 01 Identificação */}
           <section className="rounded-2xl border border-[rgba(31,27,22,0.12)] bg-[#fdfbf7] p-5 sm:p-6">
             <div className="mb-4 flex items-center gap-2">
@@ -795,6 +775,28 @@ export function ProfileForm() {
               ) : null}
             </div>
           </section>
+
+          <div aria-live="polite" className="min-h-0">
+            {submitError ? (
+              <div
+                role="alert"
+                className="rounded-xl border border-[#c81e1e]/30 bg-[#fdf2f2] px-4 py-3 text-sm font-medium text-[#991b1b]"
+              >
+                {submitError}
+              </div>
+            ) : savedRedirectPending ? (
+              <div
+                role="status"
+                className="rounded-xl border border-[#0f6b4b]/30 bg-[#e6f2ed] px-4 py-3 text-sm font-medium text-[#0f6b4b]"
+              >
+                Perfil salvo! Se a página não abrir automaticamente,{' '}
+                <Link href="/matches" className="underline">
+                  toque aqui para ver suas conexões
+                </Link>
+                .
+              </div>
+            ) : null}
+          </div>
 
           <button
             type="submit"
