@@ -157,3 +157,22 @@ Definido em `supabase/migrations/20261202180000_init_nosso_distrito.sql`:
   * `POST /api/match` e `POST /api/users` com JSON malformado `{` → `400` (consistente, sem `500`).
   * `POST /api/admin/login` com PIN válido → `200` + cookie `nd_admin_session` (`HttpOnly`, `SameSite=lax`, `Secure`); após exceder limite → `429`.
   * `POST /api/users` com `http://linkedin.com/in/teste` e `https://evil.com` → `400`.
+
+---
+
+## 11. Status Final da Produção e Pendências (Seções 1 a 6)
+
+* **URL de Produção**: `https://nosso-distrito-ashen.vercel.app` (painel `/admin-metricas`)
+* **Variáveis configuradas na Vercel (`Production` e `Preview`, somente nomes)**:
+  * `ADMIN_PIN` *(rotacionada)*
+  * `USER_SESSION_SECRET` *(rotacionada)*
+* **Variáveis ausentes na Vercel e localmente (necessárias para banco e IA)**:
+  * Obrigatórias (Supabase): `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`
+  * Opcionais (IA — sem elas usa fallback determinístico local): `GEMINI_API_KEY`, `GROQ_API_KEY`..`GROQ_API_KEY_5`
+* **Status das Seções 1 a 6**:
+  1. **IDE / Windows**: Concluído (`.vscode/settings.json`, `Set-ExecutionPolicy RemoteSigned`, `tsc` 0 erros, `eslint` 0 erros, `next-env.d.ts` + `.next/types` presentes).
+  2. **Variáveis na Vercel**: Parcial (`ADMIN_PIN` e `USER_SESSION_SECRET` configuradas; `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY` ausentes em todas as fontes locais/CLI).
+  3. **Rotação de segredos**: Concluído (`ADMIN_PIN` de 24 caracteres e `USER_SESSION_SECRET` de 32 bytes rotacionados em `Production`, `Preview` e `.env.local`).
+  4. **Banco de dados**: Pendente de credenciais (`supabase` CLI não instalado/autenticado e chaves Supabase ausentes; SQL em `supabase/migrations/20261202180000_init_nosso_distrito.sql` já habilita RLS nas tabelas `users` e `connections` sem policies públicas).
+  5. **Redeploy e validação em Produção**: Executado para rotas sem DB (`GET /` 200 + headers, 403, 401, rotação de PIN); fluxo completo E2E com cadastro/match/connections/metrics no banco bloqueado apenas pelas 2 chaves do Supabase.
+  6. **Higiene**: Concluído (`npm audit` 0 vulnerabilidades, commits limpos e `git push origin main`).
