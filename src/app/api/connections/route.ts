@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { metric } from '@vercel/functions';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
+import { verifyUserSession } from '@/lib/user-session';
 import { ConnectionInputSchema } from '@/lib/validation';
 
 export async function POST(request: Request) {
@@ -17,6 +18,10 @@ export async function POST(request: Request) {
     }
 
     const input = parsed.data;
+    if (!verifyUserSession(request, input.from_user_id)) {
+      return NextResponse.json({ error: 'Sessão inválida ou expirada' }, { status: 403 });
+    }
+
     if (input.from_user_id === input.to_user_id) {
       return NextResponse.json(
         { error: 'Não é possível registrar conexão consigo mesmo' },
