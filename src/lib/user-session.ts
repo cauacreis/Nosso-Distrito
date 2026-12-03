@@ -71,6 +71,16 @@ export function issueUserSession(response: NextResponse, userId: string): void {
   });
 }
 
+export function clearUserSession(response: NextResponse): void {
+  response.cookies.set(USER_COOKIE_NAME, '', {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    path: '/',
+    maxAge: 0,
+  });
+}
+
 export function verifyUserSession(request: Request, expectedUserId: string): boolean {
   const key = getSessionSigningKey();
   if (!key || !expectedUserId) {

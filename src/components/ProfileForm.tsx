@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ArrowRight, Check, Coffee, Plus, RotateCcw } from 'lucide-react';
+import { ArrowRight, Check, Coffee, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { OFFERING_OPTIONS, SEEKING_OPTIONS } from '@/config/taxonomy';
 import { BrandHeader } from '@/components/BrandHeader';
 import { fetchWithTimeout } from '@/lib/fetch-with-timeout';
@@ -42,6 +42,8 @@ export function ProfileForm() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [savedRedirectPending, setSavedRedirectPending] = useState(false);
+  const [confirmDeleteProfile, setConfirmDeleteProfile] = useState(false);
+  const [isDeletingProfile, setIsDeletingProfile] = useState(false);
 
   const nameRef = useRef<HTMLInputElement>(null);
   const contactRef = useRef<HTMLInputElement>(null);
@@ -182,7 +184,7 @@ export function ProfileForm() {
     setFieldErrors((prev) => ({ ...prev, [field]: err }));
   }
 
-  function handleResetDeviceProfile() {
+  function clearLocalFormState() {
     submittedRef.current = false;
     window.localStorage.removeItem(STORAGE_USER_KEY);
     setEditingUserId(null);
@@ -198,7 +200,47 @@ export function ProfileForm() {
     setFieldErrors({});
     setTouched({});
     setSubmitError(null);
+    setConfirmDeleteProfile(false);
+    setSavedRedirectPending(false);
+  }
+
+  function handleResetDeviceProfile() {
+    clearLocalFormState();
+    void fetchWithTimeout('/api/users/session', { method: 'DELETE' }, 5_000).catch(
+      () => undefined
+    );
     router.replace('/');
+  }
+
+  async function handleDeleteOwnProfile() {
+    if (!editingUserId) return;
+    setIsDeletingProfile(true);
+    setSubmitError(null);
+
+    try {
+      const res = await fetchWithTimeout(
+        `/api/users/${encodeURIComponent(editingUserId)}`,
+        { method: 'DELETE' },
+        10_000
+      );
+
+      if (res.ok || res.status === 404 || res.status === 401 || res.status === 403) {
+        clearLocalFormState();
+        router.replace('/');
+        return;
+      }
+
+      const payload = (await res.json().catch(() => ({}))) as { error?: string };
+      setSubmitError(payload.error || 'Não foi possível excluir seu perfil. Tente novamente.');
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        setSubmitError('O servidor demorou para responder ao excluir o perfil. Tente novamente.');
+      } else {
+        setSubmitError('Falha de conexão ao excluir seu perfil.');
+      }
+    } finally {
+      setIsDeletingProfile(false);
+    }
   }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -800,7 +842,7 @@ export function ProfileForm() {
 
           <button
             type="submit"
-            disabled={isSubmitting}
+            disabled={isSubmitting || isDeletingProfile}
             className="btn-interactive flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-[#0f6b4b] px-6 py-3.5 text-base font-medium text-white hover:bg-[#0c573d] disabled:cursor-wait disabled:opacity-75"
           >
             <span>
@@ -814,6 +856,53 @@ export function ProfileForm() {
             </span>
             <ArrowRight className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
           </button>
+
+          {editingUserId ? (
+            <div className="rounded-2xl border border-[rgba(31,27,22,0.10)] bg-[#fdfbf7] p-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <p className="text-sm font-medium text-[#1f1b16]">Encerrar participação</p>
+                  <p className="text-xs text-[#7b7266]">
+                    Remove seus dados e conexões do painel do evento neste instante
+                  </p>
+                </div>
+
+                {confirmDeleteProfile ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={isDeletingProfile || isSubmitting}
+                      onClick={() => void handleDeleteOwnProfile()}
+                      className="btn-interactive inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#c81e1e] px-3.5 text-xs font-medium text-white hover:bg-[#a81818] disabled:opacity-60"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
+                      <span>
+                        {isDeletingProfile ? 'Excluindo...' : 'Confirmar exclusão'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isDeletingProfile}
+                      onClick={() => setConfirmDeleteProfile(false)}
+                      className="btn-interactive min-h-[40px] rounded-lg px-3 text-xs font-medium text-[#5e554a] hover:bg-[#efe9df]"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() => setConfirmDeleteProfile(true)}
+                    className="btn-interactive inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[rgba(31,27,22,0.16)] bg-[#f7f4ee] px-3.5 text-xs font-medium text-[#5e554a] hover:border-[#c81e1e]/40 hover:text-[#c81e1e] disabled:opacity-60"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
+                    <span>Excluir meu perfil</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : null}
         </form>
       </main>
     </div>
