@@ -21,7 +21,7 @@ O **Nosso Distrito** resolve esse gargalo conectando participantes **ao vivo em 
      - **Match direto:** quem resolve diretamente o que você busca ou precisa do que você oferece.
      - **Facilitadores:** líderes institucionais, mentores, investidores e articuladores capazes de abrir portas.
      - **Sinergia:** pares com desafios semelhantes ou frentes complementares para parcerias no ecossistema.
-   - Inclui também a aba **Participantes**, um diretório pesquisável de todos os inscritos reais do evento para conexão direta.
+   - Inclui também a aba **Participantes**, um diretório pesquisável de todos os inscritos reais do evento com revelação sob demanda do link de conversa (protegida por sessão e rate limit, sem expor contatos em massa).
 3. **Conversa direta e registro de impacto**
    - Cada card permite iniciar conversa com um clique (mensagem pré-preenchida no WhatsApp ou abertura direta do perfil no LinkedIn) e registrar se a conversa foi proveitosa com um comentário curto.
 4. **QR Code para projeção (`/qr`)**
@@ -43,7 +43,7 @@ O **Nosso Distrito** resolve esse gargalo conectando participantes **ao vivo em 
 
 ### Segurança e privacidade
 
-- Sessão de participante via cookie `HttpOnly` HMAC-SHA256 (`nd_user_session`) validada nas rotas `/api/users/[id]`, `/api/match` e `/api/connections`.
+- Sessão de participante via cookie `HttpOnly` HMAC-SHA256 (`nd_user_session`) validada nas rotas `/api/users/[id]`, `/api/match`, `/api/connections` e `/api/directory/contact`.
 - Sessão administrativa via cookie `HttpOnly` HMAC-SHA256 (`nd_admin_session`) validada com `SHA-256` + `timingSafeEqual`.
 - Proteção contra prompt injection nos prompts de IA (`<UNTRUSTED_*_JSON>` e sanitização de `reason`), normalização estrita de WhatsApp/LinkedIn e headers de segurança/CSP configurados em [next.config.ts](next.config.ts).
 
@@ -58,7 +58,7 @@ src/
 │   ├── matches/page.tsx          # Painel de matches e diretório de participantes
 │   ├── qr/page.tsx               # QR Code do evento para projeção
 │   ├── admin-metricas/page.tsx   # Painel administrativo (métricas e gestão de perfis)
-│   └── api/                      # Route Handlers (users, match, connections, metrics, admin)
+│   └── api/                      # Route Handlers (users, match, connections, directory, metrics, admin)
 ├── components/                   # Componentes client-side da interface
 ├── config/                       # Taxonomia oficial (taxonomy.ts) e perfis demo (demo-profiles.json)
 └── lib/                          # Motor de match, auth/sessão, validação, contato, rate limit e Supabase admin
