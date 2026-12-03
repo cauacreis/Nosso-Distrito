@@ -302,6 +302,14 @@ export function MatchesDashboard() {
               </div>
             ) : null}
 
+            {data.matches.direct_matches.length === 0 &&
+            (data.matches.facilitators.length > 0 || data.matches.synergies.length > 0) ? (
+              <div className="mb-5 rounded-xl border border-[#0f6b4b]/25 bg-[#e6f2ed] px-4 py-3 text-xs leading-relaxed text-[#0f6b4b]">
+                Sem match direto 1:1 disponível agora — priorizamos caminhos alternativos estratégicos
+                (fomento, co-investimento, pares e potenciais futuros projetos) para você avançar hoje.
+              </div>
+            ) : null}
+
             {/* Accessible single-row tablist */}
             <div role="tablist" aria-label="Categorias de conexão" className="tablist-row mb-4">
               {MATCH_CATEGORIES.map((category, index) => {
