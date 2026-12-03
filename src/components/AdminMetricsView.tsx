@@ -194,11 +194,13 @@ export function AdminMetricsView() {
               <input
                 id="admin-pin"
                 type="password"
-                inputMode="numeric"
                 autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
                 value={pinInput}
                 onChange={(e) => setPinInput(e.target.value)}
-                placeholder="••••"
+                placeholder="Digite o PIN"
                 className="field-input mt-1.5 font-mono tracking-widest"
               />
             </div>
