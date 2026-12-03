@@ -29,7 +29,7 @@ export const ProfileInputSchema = z.object({
     .array(z.string().trim())
     .max(8)
     .default([])
-    .transform((tags) => tags.filter((t) => VALID_SEEKING.has(t))),
+    .transform((tags) => Array.from(new Set(tags.filter((t) => VALID_SEEKING.has(t))))),
   seeking_note: z
     .string()
     .trim()
@@ -40,7 +40,7 @@ export const ProfileInputSchema = z.object({
     .array(z.string().trim())
     .max(8)
     .default([])
-    .transform((tags) => tags.filter((t) => VALID_OFFERING.has(t))),
+    .transform((tags) => Array.from(new Set(tags.filter((t) => VALID_OFFERING.has(t))))),
   offering_note: z
     .string()
     .trim()
