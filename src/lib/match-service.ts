@@ -4,6 +4,7 @@ import { generateEcosystemMatches } from '@/lib/ai-matcher';
 import type {
   ConnectionSummary,
   DirectoryEntry,
+  DirectoryUserCard,
   EnrichedMatchItem,
   EnrichedMatchResponse,
   MatchItem,
@@ -41,6 +42,27 @@ function toPublicCard(u: UserProfile): PublicUserCard {
     open_to_meetup: u.open_to_meetup,
     is_demo: u.is_demo,
   };
+}
+
+function toDirectoryCard(u: UserProfile): DirectoryUserCard {
+  return {
+    id: u.id,
+    name: u.name,
+    organization: u.organization,
+    seeking_tags: u.seeking_tags,
+    offering_tags: u.offering_tags,
+    context: u.context,
+    open_to_meetup: u.open_to_meetup,
+    is_demo: u.is_demo,
+  };
+}
+
+export async function invalidateRealUsersMatchCache(): Promise<void> {
+  const supabase = getSupabaseAdmin();
+  await supabase
+    .from('users')
+    .update({ cached_matches: null, matches_updated_at: null, matches_pool_count: 0 })
+    .eq('is_demo', false);
 }
 
 function stripCacheFields(row: UserRowWithCache): UserProfile {
@@ -233,8 +255,7 @@ export async function resolveMatchesForUser(
 
   const directory: DirectoryEntry[] = realOthers.map((u) => ({
     user_id: u.id,
-    user: toPublicCard(u),
-    existing_connection: connByTarget.get(u.id) ?? null,
+    user: toDirectoryCard(u),
   }));
 
   const realCountTotal = realTotalCount ?? realOthers.length + (userRow.is_demo ? 0 : 1);
