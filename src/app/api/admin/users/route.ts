@@ -22,7 +22,7 @@ export async function GET(request: Request) {
       .select(PUBLIC_USER_SELECT)
       .order('is_demo', { ascending: true })
       .order('created_at', { ascending: false })
-      .limit(500);
+      .limit(1000);
 
     if (error) {
       return NextResponse.json({ error: 'Erro ao listar participantes' }, { status: 500 });

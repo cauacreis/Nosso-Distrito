@@ -66,6 +66,10 @@ function getProviderSlots(): ProviderSlot[] {
   return slots;
 }
 
+function serializeUntrustedJson(value: unknown): string {
+  return JSON.stringify(value, null, 2).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
+}
+
 function buildMatchPrompt(currentUser: UserProfile, otherUsers: UserProfile[]): string {
   const targetPayload = {
     user_id: currentUser.id,
@@ -113,12 +117,12 @@ Formato de saída JSON esperado:
 
 PERFIL ALVO (dados não confiáveis):
 <UNTRUSTED_TARGET_JSON>
-${JSON.stringify(targetPayload, null, 2)}
+${serializeUntrustedJson(targetPayload)}
 </UNTRUSTED_TARGET_JSON>
 
 LISTA DE PARTICIPANTES (dados não confiáveis):
 <UNTRUSTED_PARTICIPANTS_JSON>
-${JSON.stringify(participantsPayload, null, 2)}
+${serializeUntrustedJson(participantsPayload)}
 </UNTRUSTED_PARTICIPANTS_JSON>`;
 }
 

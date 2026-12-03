@@ -1,6 +1,7 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { checkRateLimit, rateLimitExceededResponse } from '@/lib/rate-limit';
+import { verifySameOrigin } from '@/lib/request-security';
 
 const ADMIN_COOKIE_NAME = 'nd_admin_session';
 const ADMIN_SESSION_TTL_SECONDS = 12 * 60 * 60;
@@ -143,6 +144,13 @@ export async function requireAdminSession(
   request: Request,
   options: { keyPrefix: string; limit: number; windowSeconds: number }
 ): Promise<NextResponse | null> {
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    const originErr = verifySameOrigin(request);
+    if (originErr) {
+      return originErr;
+    }
+  }
+
   const rl = await checkRateLimit(request, options);
   if (!rl.allowed) {
     return rateLimitExceededResponse(rl.retryAfterSeconds);

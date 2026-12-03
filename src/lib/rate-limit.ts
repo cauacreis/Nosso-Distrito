@@ -26,26 +26,40 @@ interface MemoryBucket {
  */
 const memoryStore = new Map<string, MemoryBucket>();
 const MAX_MEMORY_ENTRIES = 5_000;
+const SAFE_IP_RE = /^[a-fA-F0-9.:]{3,64}$/;
+const SAFE_ID_RE = /[^a-zA-Z0-9_-]/g;
+
+function normalizeIpCandidate(raw: string | null): string | null {
+  if (!raw) return null;
+  const first = raw.split(',')[0]?.trim();
+  if (!first) return null;
+  return SAFE_IP_RE.test(first) ? first.toLowerCase() : null;
+}
 
 export function getClientIp(request: Request): string {
-  const forwarded = request.headers.get('x-forwarded-for');
-  if (forwarded) {
-    const first = forwarded.split(',')[0]?.trim();
-    if (first) return first;
-  }
-  const realIp = request.headers.get('x-real-ip')?.trim();
-  return realIp || 'unknown';
+  return (
+    normalizeIpCandidate(request.headers.get('x-vercel-forwarded-for')) ||
+    normalizeIpCandidate(request.headers.get('x-real-ip')) ||
+    normalizeIpCandidate(request.headers.get('x-forwarded-for')) ||
+    'unknown'
+  );
 }
 
 function checkMemoryRateLimit(key: string, limit: number, windowSeconds: number): RateLimitResult {
   const now = Date.now();
   const windowMs = windowSeconds * 1000;
 
-  if (memoryStore.size > MAX_MEMORY_ENTRIES) {
+  if (memoryStore.size >= MAX_MEMORY_ENTRIES) {
     for (const [entryKey, bucket] of memoryStore.entries()) {
       if (bucket.resetAt <= now) {
         memoryStore.delete(entryKey);
       }
+    }
+    // Bound memory even if all buckets are active within the window
+    while (memoryStore.size >= MAX_MEMORY_ENTRIES) {
+      const oldestKey = memoryStore.keys().next().value;
+      if (oldestKey === undefined) break;
+      memoryStore.delete(oldestKey);
     }
   }
 
@@ -74,13 +88,15 @@ async function checkUpstashRateLimit(
   if (!url || !token) return null;
 
   try {
-    const res = await fetch(`${url.replace(/\/$/, '')}/pipeline`, {
+    const baseUrl = url.replace(/\/$/, '');
+    const res = await fetch(`${baseUrl}/pipeline`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify([
+        ['SET', key, '0', 'EX', windowSeconds, 'NX'],
         ['INCR', key],
         ['TTL', key],
       ]),
@@ -88,12 +104,12 @@ async function checkUpstashRateLimit(
     });
 
     if (!res.ok) return null;
-    const data = (await res.json()) as Array<{ result?: number }>;
-    const count = Number(data[0]?.result ?? 1);
-    let ttl = Number(data[1]?.result ?? -1);
+    const data = (await res.json()) as Array<{ result?: number | string | null }>;
+    const count = Number(data[1]?.result ?? 1);
+    let ttl = Number(data[2]?.result ?? windowSeconds);
 
-    if (count === 1 || ttl < 0) {
-      await fetch(`${url.replace(/\/$/, '')}/expire/${encodeURIComponent(key)}/${windowSeconds}`, {
+    if (ttl < 0) {
+      await fetch(`${baseUrl}/expire/${encodeURIComponent(key)}/${windowSeconds}`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
         signal: AbortSignal.timeout(1000),
@@ -115,8 +131,11 @@ export async function checkRateLimit(
   request: Request,
   options: RateLimitOptions
 ): Promise<RateLimitResult> {
-  const subject = options.identifier || getClientIp(request);
-  const key = `rl:${options.keyPrefix}:${subject}`;
+  const subject = options.identifier
+    ? options.identifier.replace(SAFE_ID_RE, '').slice(0, 64) || 'unknown'
+    : getClientIp(request);
+  const prefix = options.keyPrefix.replace(SAFE_ID_RE, '').slice(0, 40) || 'default';
+  const key = `rl:${prefix}:${subject}`;
 
   const distributed = await checkUpstashRateLimit(key, options.limit, options.windowSeconds);
   if (distributed) {
@@ -131,7 +150,10 @@ export function rateLimitExceededResponse(retryAfterSeconds: number): NextRespon
     { error: 'Muitas requisições. Aguarde alguns instantes e tente novamente.' },
     {
       status: 429,
-      headers: { 'Retry-After': String(retryAfterSeconds) },
+      headers: {
+        'Retry-After': String(retryAfterSeconds),
+        'Cache-Control': 'no-store',
+      },
     }
   );
 }
