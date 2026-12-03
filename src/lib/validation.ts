@@ -111,6 +111,30 @@ export function validateProfilePayload(body: unknown) {
   };
 }
 
+export function validateAdminProfilePayload(body: unknown) {
+  const base = validateProfilePayload(body);
+  if (!base.ok) {
+    return base;
+  }
+
+  let isDemo: boolean | undefined;
+  if (body && typeof body === 'object' && 'is_demo' in body) {
+    const rawFlag = (body as { is_demo?: unknown }).is_demo;
+    if (typeof rawFlag !== 'boolean') {
+      return { ok: false as const, error: 'Valor inválido para tipo de perfil' };
+    }
+    isDemo = rawFlag;
+  }
+
+  return {
+    ok: true as const,
+    data: {
+      ...base.data,
+      ...(isDemo !== undefined ? { is_demo: isDemo } : {}),
+    },
+  };
+}
+
 export const ConnectionInputSchema = z.object({
   from_user_id: z.string().regex(UUID_REGEX, 'Usuário de origem inválido'),
   to_user_id: z.string().regex(UUID_REGEX, 'Usuário de destino inválido'),

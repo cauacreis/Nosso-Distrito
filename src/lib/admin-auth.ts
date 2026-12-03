@@ -1,5 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
-import type { NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
+import { checkRateLimit, rateLimitExceededResponse } from '@/lib/rate-limit';
 
 const ADMIN_COOKIE_NAME = 'nd_admin_session';
 const ADMIN_SESSION_TTL_SECONDS = 12 * 60 * 60;
@@ -136,4 +137,19 @@ export function verifyAdminSession(request: Request): boolean {
   } catch {
     return false;
   }
+}
+
+export async function requireAdminSession(
+  request: Request,
+  options: { keyPrefix: string; limit: number; windowSeconds: number }
+): Promise<NextResponse | null> {
+  const rl = await checkRateLimit(request, options);
+  if (!rl.allowed) {
+    return rateLimitExceededResponse(rl.retryAfterSeconds);
+  }
+  if (!verifyAdminSession(request)) {
+    logAdminRejection(request, 'invalid_session');
+    return NextResponse.json({ error: 'Sessão administrativa inválida' }, { status: 401 });
+  }
+  return null;
 }

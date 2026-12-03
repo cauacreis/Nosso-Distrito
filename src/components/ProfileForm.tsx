@@ -1,10 +1,12 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowRight, Check, Coffee, Plus, RotateCcw } from 'lucide-react';
 import { OFFERING_OPTIONS, SEEKING_OPTIONS } from '@/config/taxonomy';
 import { BrandHeader } from '@/components/BrandHeader';
+import { fetchWithTimeout } from '@/lib/fetch-with-timeout';
 import type { UserProfile } from '@/lib/types';
 
 export const STORAGE_USER_KEY = 'nosso_distrito_user_id';
@@ -39,12 +41,22 @@ export function ProfileForm() {
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [savedRedirectPending, setSavedRedirectPending] = useState(false);
 
   const nameRef = useRef<HTMLInputElement>(null);
   const contactRef = useRef<HTMLInputElement>(null);
   const seekingGroupRef = useRef<HTMLFieldSetElement>(null);
   const offeringGroupRef = useRef<HTMLFieldSetElement>(null);
   const contextRef = useRef<HTMLTextAreaElement>(null);
+  const navTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (navTimerRef.current !== null) {
+        window.clearTimeout(navTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -57,9 +69,11 @@ export function ProfileForm() {
       }
 
       try {
-        const res = await fetch(`/api/users/${encodeURIComponent(savedId)}`, {
-          cache: 'no-store',
-        });
+        const res = await fetchWithTimeout(
+          `/api/users/${encodeURIComponent(savedId)}`,
+          { cache: 'no-store' },
+          8_000
+        );
 
         if (!res.ok) {
           window.localStorage.removeItem(STORAGE_USER_KEY);
@@ -187,6 +201,7 @@ export function ProfileForm() {
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSubmitError(null);
+    setSavedRedirectPending(false);
 
     const nextErrors: FieldErrors = {
       name: validateField('name'),
@@ -234,23 +249,30 @@ export function ProfileForm() {
         : '/api/users';
       const method = editingUserId ? 'PATCH' : 'POST';
 
-      const res = await fetch(endpoint, {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: name.trim(),
-          organization: organization.trim(),
-          contact_info: contactInfo.trim(),
-          seeking_tags: seekingTags,
-          seeking_note: seekingNote.trim(),
-          offering_tags: offeringTags,
-          offering_note: offeringNote.trim(),
-          context: context.trim(),
-          open_to_meetup: openToMeetup,
-        }),
-      });
+      const res = await fetchWithTimeout(
+        endpoint,
+        {
+          method,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: name.trim(),
+            organization: organization.trim(),
+            contact_info: contactInfo.trim(),
+            seeking_tags: seekingTags,
+            seeking_note: seekingNote.trim(),
+            offering_tags: offeringTags,
+            offering_note: offeringNote.trim(),
+            context: context.trim(),
+            open_to_meetup: openToMeetup,
+          }),
+        },
+        15_000
+      );
 
-      const payload = (await res.json()) as { user?: UserProfile; error?: string };
+      const payload = (await res.json().catch(() => ({}))) as {
+        user?: UserProfile;
+        error?: string;
+      };
 
       if (!res.ok || !payload.user) {
         if (res.status === 401 || res.status === 403) {
@@ -264,8 +286,24 @@ export function ProfileForm() {
 
       window.localStorage.setItem(STORAGE_USER_KEY, payload.user.id);
       router.push('/matches');
-    } catch {
-      setSubmitError('Falha de conexão. Verifique a internet e tente novamente.');
+
+      // Fallback in case client-side transition takes too long on flaky event networks
+      if (navTimerRef.current !== null) {
+        window.clearTimeout(navTimerRef.current);
+      }
+      navTimerRef.current = window.setTimeout(() => {
+        if (window.location.pathname !== '/matches') {
+          setSavedRedirectPending(true);
+          setIsSubmitting(false);
+          router.replace('/matches');
+        }
+      }, 2500);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        setSubmitError('O servidor demorou para responder. Tente novamente em instantes.');
+      } else {
+        setSubmitError('Falha de conexão. Verifique a internet e tente novamente.');
+      }
       setIsSubmitting(false);
     }
   }
@@ -326,6 +364,17 @@ export function ProfileForm() {
                 className="rounded-xl border border-[#c81e1e]/30 bg-[#fdf2f2] px-4 py-3 text-sm font-medium text-[#991b1b]"
               >
                 {submitError}
+              </div>
+            ) : savedRedirectPending ? (
+              <div
+                role="status"
+                className="rounded-xl border border-[#0f6b4b]/30 bg-[#e6f2ed] px-4 py-3 text-sm font-medium text-[#0f6b4b]"
+              >
+                Perfil salvo! Se a página não abrir automaticamente,{' '}
+                <Link href="/matches" className="underline">
+                  toque aqui para ver suas conexões
+                </Link>
+                .
               </div>
             ) : null}
           </div>

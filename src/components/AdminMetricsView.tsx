@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Lock, QrCode, RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
 import { CATEGORY_LABEL_MAP, MATCH_CATEGORIES } from '@/config/taxonomy';
+import { AdminProfilesManager } from '@/components/AdminProfilesManager';
 import { BrandHeader } from '@/components/BrandHeader';
 import type { AdminMetricsPayload } from '@/lib/types';
 
@@ -27,6 +28,8 @@ export function AdminMetricsView() {
   const [actionBusy, setActionBusy] = useState(false);
   const [confirmClearDemos, setConfirmClearDemos] = useState(false);
   const [autoRefresh, setAutoRefresh] = useState(true);
+  const [activeView, setActiveView] = useState<'metrics' | 'profiles'>('metrics');
+  const [profilesRefreshToken, setProfilesRefreshToken] = useState(0);
 
   const fetchMetrics = useCallback(async () => {
     setLoading(true);
@@ -127,6 +130,7 @@ export function AdminMetricsView() {
 
       if (res.ok) {
         setConfirmClearDemos(false);
+        setProfilesRefreshToken((prev) => prev + 1);
         await fetchMetrics();
       }
     } finally {
@@ -253,7 +257,10 @@ export function AdminMetricsView() {
             <button
               type="button"
               disabled={loading}
-              onClick={() => void fetchMetrics()}
+              onClick={() => {
+                setProfilesRefreshToken((prev) => prev + 1);
+                void fetchMetrics();
+              }}
               className="btn-interactive inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#0f6b4b] px-3 text-sm font-medium text-white hover:bg-[#0c573d] disabled:opacity-70"
             >
               <RefreshCw
@@ -331,6 +338,45 @@ export function AdminMetricsView() {
           </div>
         </div>
 
+        {/* Admin section switcher */}
+        <div role="tablist" aria-label="Visões do painel administrativo" className="tablist-row mb-6">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeView === 'metrics'}
+            onClick={() => setActiveView('metrics')}
+            className="tab-button"
+          >
+            <span>Indicadores</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeView === 'profiles'}
+            onClick={() => setActiveView('profiles')}
+            className="tab-button"
+          >
+            <span>Gerenciar perfis</span>
+            <span className="font-mono text-xs tabular-nums text-[#0f6b4b]">
+              {metrics.totalRealUsers + metrics.totalDemoUsers}
+            </span>
+          </button>
+        </div>
+
+        {activeView === 'profiles' ? (
+          <AdminProfilesManager
+            refreshToken={profilesRefreshToken}
+            onProfilesChanged={async () => {
+              await fetchMetrics();
+            }}
+            onUnauthorized={() => {
+              setAuthenticated(false);
+              setMetrics(null);
+              setAuthError('Sessão expirada. Informe o PIN novamente.');
+            }}
+          />
+        ) : (
+          <>
         {/* 4 uniform stat cards */}
         <section
           aria-label="Resumo quantitativo"
@@ -523,6 +569,8 @@ export function AdminMetricsView() {
             )}
           </section>
         </div>
+          </>
+        )}
       </main>
     </div>
   );
