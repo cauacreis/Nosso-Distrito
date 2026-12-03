@@ -144,6 +144,12 @@ Definido em `supabase/migrations/20261202180000_init_nosso_distrito.sql`:
   * Zero ocorrências de `: any`, zero `console.log` com PII/segredos, zero imports ou rotas mortas em `src/`.
   * Coerência validada entre `supabase/migrations/20261202180000_init_nosso_distrito.sql` e todas as queries em `src/` (`users` e `connections`).
   * Corrigido tratamento de erro 400 vs 500 e `try/catch` em `/api/users`, `/api/users/[id]`, `/api/connections` (tratando FK `23503` como `404`), `/api/match`, `/api/metrics` e `/api/admin/demo-cleanup`, além de `.trim()` em `src/lib/supabase-admin.ts`.
+* **Validação no Preview da Vercel (`https://nosso-distrito-4xwcpymd0-gaffe.vercel.app`, `gaffe/nosso-distrito`)**:
+  * `GET /` → `200 OK` com `Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy` e `Strict-Transport-Security`.
+  * `PATCH /api/users/[id]`, `POST /api/connections` e `GET /api/match` sem cookie → `403 Forbidden`.
+  * `GET /api/metrics` sem cookie admin → `401 Unauthorized`; `POST /api/admin/login` com `{"pin":"2026"}` → `401 Unauthorized`; com `ADMIN_PIN` configurado no Preview → `200 OK` + cookie `nd_admin_session` (`HttpOnly`, `SameSite=lax`, `Secure`).
+  * **Pendência no projeto `gaffe/nosso-distrito`**: `vercel env ls` mostrou apenas `USER_SESSION_SECRET` e `ADMIN_PIN` em Preview — ainda faltam `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `GEMINI_API_KEY` / `GROQ_API_KEY*` nesse projeto Vercel para persistência no banco real.
+
 * **Validação dinâmica local (`next start` em `127.0.0.1:3099`, `NODE_ENV=production`)**:
   * `GET /`, `GET /qr` e `GET /admin-metricas` → `200` com `Content-Security-Policy` e todos os headers de segurança (`X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, `Strict-Transport-Security`). *(Observação: inspeção de console ao vivo no Chrome DevTools não pôde rodar pois o servidor MCP `chrome_devtools` não estava conectado nesta sessão.)*
   * **Teste `ADMIN_PIN` ausente (falha fechada)**: `POST /api/admin/login` com `{"pin":"2026"}` e `{"pin":""}` → `401`; `GET /api/metrics` sem cookie → `401`.
